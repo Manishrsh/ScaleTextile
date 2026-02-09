@@ -868,7 +868,7 @@ function CompressorMonitoring({ data, loading }) {
 
 function Analytics({ data, loading }) {
   if (loading) return <LoadingSpinner />;
-  const production = data.production || [];
+  const production = Array.isArray(data.production) ? data.production : [];
 
   const chartOption = {
     tooltip: { trigger: 'axis' },
@@ -895,6 +895,14 @@ function Analytics({ data, loading }) {
       }
     ]
   };
+
+  if (production.length === 0) {
+    return (
+      <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
+        <p className="text-gray-500">No production data available</p>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white rounded-lg border border-slate-200 p-6">
