@@ -15,6 +15,10 @@ import {
   LegendComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import OrdersPage from './OrdersPage';
+import TransactionsPage from './TransactionsPage';
+import ReportsPage from './ReportsPage';
+import SettingsPage from './SettingsPage';
 
 echarts.use([
   LineChart,
