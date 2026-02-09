@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
-const { v4: uuidv4 } = require('crypto');
+const crypto = require('crypto');
 const axios = require('axios');
 const User = require('../models/User.model');
 const UserSession = require('../models/UserSession.model');
