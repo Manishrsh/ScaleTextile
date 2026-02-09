@@ -46,7 +46,7 @@ function ReportsPage() {
             <select
               value={activeReport}
               onChange={(e) => setActiveReport(e.target.value)}
-              className=\"w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500\"
+              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
             >
               {reports.map(report => (
                 <option key={report.id} value={report.id}>{report.name}</option>
