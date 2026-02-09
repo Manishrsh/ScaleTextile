@@ -151,15 +151,35 @@ function Dashboard({ user: initialUser }) {
       case 'Compressor Monitoring':
         return <CompressorMonitoring data={data} loading={loading} />;
       case 'Analytics':
+      case 'Production Analytics':
         return <Analytics data={data} loading={loading} />;
+      case 'Long Stop Analysis':
+        return <LongStopScreen />;
+      case 'Group Performance':
+        return <GroupPerformanceScreen />;
       case 'Order/Beam/Warp':
         return <OrdersPage />;
       case 'Transactions':
+      case 'Attendance':
         return <TransactionsPage />;
+      case 'Employee Management':
+        return <EmployeeManagementScreen />;
+      case 'Weaver Assignment':
+        return <WeaverAssignmentScreen />;
       case 'Reports':
         return <ReportsPage />;
       case 'Settings':
         return <SettingsPage />;
+      case 'Shift Management':
+        return <ShiftManagementScreen />;
+      case 'Group Configuration':
+        return <GroupConfigScreen />;
+      case 'Machine Master':
+        return <MachineMasterScreen />;
+      case 'Role Permissions':
+        return <RolePermissionScreen />;
+      case 'Color Settings':
+        return <ColorSettingsScreen />;
       default:
         return <ComingSoon title={activeMenu} />;
     }
