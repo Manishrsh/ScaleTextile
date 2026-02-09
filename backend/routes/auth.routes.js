@@ -73,8 +73,7 @@ router.post('/register', async (req, res) => {
     });
 
     const userResponse = await User.findOne({ user_id: userId }, { _id: 0, password: 0 })
-      .populate('role_id')
-      .populate('factory_id');
+      .populate('role_id');
 
     res.json({
       user: userResponse,
