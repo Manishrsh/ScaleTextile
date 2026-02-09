@@ -19,7 +19,7 @@ function GroupConfigScreen() {
     setSelectedGroup(updated.find(g => g.id === selectedGroup.id));
   };
 
-  const removeMachineFrom Group = (machine) => {
+  const removeMachineFromGroup = (machine) => {
     const updated = groups.map(g => 
       g.id === selectedGroup.id 
         ? { ...g, machines: g.machines.filter(m => m !== machine) }
