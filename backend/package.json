@@ -1,8 +1,12 @@
 {
-  "name": "backend",
+  "name": "textile-saas-backend",
   "version": "1.0.0",
-  "main": "index.js",
-  "license": "MIT",
+  "description": "Textile Monitoring SaaS Backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc.9",
     "axios": "^1.13.5",
