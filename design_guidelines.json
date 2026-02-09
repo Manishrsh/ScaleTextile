@@ -1,0 +1,151 @@
+{
+  "identity": {
+    "name": "E1 - The Anti-AI Designer",
+    "tone": "Industrial Precision meets Digital Clarity",
+    "mission": "Create a textile monitoring system that feels like a high-end command center, not a spreadsheet.",
+    "core_principles": [
+      "Density is Information: Don't waste space on a factory floor dashboard.",
+      "Color is Status: Every color must mean something (Running, Stopped, Offline).",
+      "Texture over Flatness: Use subtle grain to reduce eye strain under factory lights.",
+      "Typography is Structure: Use Condensed fonts for headers to save horizontal space."
+    ]
+  },
+  "typography": {
+    "fonts": {
+      "headings": {
+        "family": "Barlow Condensed",
+        "url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap",
+        "usage": "All section headers, card titles, and KPIs. Use uppercase for labels.",
+        "fallback": "sans-serif"
+      },
+      "body": {
+        "family": "Inter",
+        "url": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap",
+        "usage": "General text, descriptions, and UI elements.",
+        "fallback": "sans-serif"
+      },
+      "data": {
+        "family": "JetBrains Mono",
+        "url": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap",
+        "usage": "All numerical data, tables, timestamps, and sensor readings.",
+        "fallback": "monospace"
+      }
+    },
+    "rules": [
+      "Use 'Barlow Condensed' with 'tracking-tight' for headers larger than 24px.",
+      "Use 'JetBrains Mono' for ANY number displayed in a dashboard card.",
+      "Labels should be 'text-[10px] uppercase tracking-widest text-muted-foreground'."
+    ]
+  },
+  "colors": {
+    "palette": {
+      "primary": {
+        "DEFAULT": "#2563eb",
+        "foreground": "#ffffff",
+        "dark": "#1e3a8a",
+        "light": "#60a5fa"
+      },
+      "background": {
+        "DEFAULT": "#f3f8fe",
+        "paper": "#ffffff",
+        "subtle": "#e2e8f0"
+      },
+      "status": {
+        "running": "#10b981",
+        "stopped": "#ef4444",
+        "waiting": "#f59e0b",
+        "offline": "#94a3b8",
+        "maintenance": "#8b5cf6"
+      },
+      "power": {
+        "phaseR": "#ef4444",
+        "phaseY": "#eab308",
+        "phaseB": "#3b82f6"
+      }
+    },
+    "usage_rules": [
+      "Backgrounds must NOT be flat colors. Use a subtle 'noise' texture for the main dashboard background to reduce digital glare.",
+      "Loom status cards must use a 'border-l-4' indicator matching the status color.",
+      "Power monitoring charts must strictly follow the R/Y/B color convention for phases."
+    ]
+  },
+  "layout_strategy": {
+    "dashboard": {
+      "type": "Bento Grid (High Density)",
+      "grid_cols": "grid-cols-1 md:grid-cols-4 lg:grid-cols-12",
+      "gap": "gap-4",
+      "rules": "Maximize screen real estate. No wide margins on dashboard views."
+    },
+    "loom_monitor": {
+      "type": "Repeater Grid",
+      "grid_cols": "grid-cols-2 md:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10",
+      "gap": "gap-2",
+      "card_style": "Compact cards showing ONLY critical info (Loom #, RPM, Efficiency, Status Icon)."
+    },
+    "spacing": {
+      "container_padding": "p-4 md:p-6",
+      "section_gap": "gap-6"
+    }
+  },
+  "components": {
+    "library_overrides": {
+      "shadcn": {
+        "Card": "Remove default shadow. Use 'border border-slate-200 shadow-sm hover:shadow-md transition-shadow'.",
+        "Button": "Use 'rounded-md' (slightly tighter than default). Primary buttons should have 'font-medium tracking-wide'.",
+        "Badge": "Use 'rounded-sm' for a more industrial tag look. Avoid pill shapes for status indicators."
+      }
+    },
+    "custom_components": [
+      {
+        "name": "LoomStatusCard",
+        "description": "A dense, clickable card representing a single loom.",
+        "features": ["Color-coded top border", "Sparkline for last hour efficiency", "Blinking alert dot for stops"]
+      },
+      {
+        "name": "PhaseGauge",
+        "description": "Semi-circle gauge for displaying voltage/current per phase.",
+        "library": "recharts (PieChart with startAngle 180 endAngle 0)"
+      },
+      {
+        "name": "ShiftTimeline",
+        "description": "Horizontal bar chart showing machine state changes over a shift (Running/Stop/Wait).",
+        "library": "recharts (BarChart with stacked bars)"
+      }
+    ]
+  },
+  "visual_enhancers": {
+    "texture": "Add a global CSS class '.bg-noise' with a transparent noise png to give a tactile feel.",
+    "shadows": "Use 'shadow-[0_1px_2px_0_rgba(0,0,0,0.05)]' for cards. Keep it subtle.",
+    "borders": "Use 'border-slate-200' generally. For dark mode/high contrast, use 'border-slate-700'."
+  },
+  "icons": {
+    "primary_library": "phosphor-icons",
+    "installation": "yarn add @phosphor-icons/react",
+    "style": "Regular or Duotone",
+    "rationale": "Phosphor icons have a technical, engineered look that suits industrial apps better than Lucide."
+  },
+  "images": {
+    "hero_login": {
+      "url": "https://images.unsplash.com/photo-1758269445774-61a540a290a6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzZ8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjB0ZXh0aWxlJTIwZmFjdG9yeSUyMGxvb20lMjBtYWNoaW5lfGVufDB8fHx8MTc3MDYzNjE5OHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Industrial Loom Close-up",
+      "usage": "Login screen split layout background."
+    },
+    "profile_placeholder": {
+      "url": "https://images.unsplash.com/photo-1684259499086-93cb3e555803?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzNTl8MHwxfHNlYXJjaHwxfHx0ZXh0aWxlJTIwZmFjdG9yeSUyMHdvcmtlciUyMHByb2Zlc3Npb25hbCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3MDYzNjE5OXww&ixlib=rb-4.1.0&q=85",
+      "alt": "Female Textile Worker",
+      "usage": "Default user avatar if none provided."
+    },
+    "factory_wide": {
+      "url": "https://images.unsplash.com/photo-1660980041852-230420b8f99f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzZ8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjB0ZXh0aWxlJTIwZmFjdG9yeSUyMGxvb20lMjBtYWNoaW5lfGVufDB8fHx8MTc3MDYzNjE5OHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Factory Floor Wide Shot",
+      "usage": "Dashboard empty state or report cover."
+    }
+  },
+  "universal_guidelines": [
+    "NEVER use gradients for the main dashboard background. It reduces contrast for data reading.",
+    "ALWAYS use 'data-testid' on interactive elements.",
+    "Ensure 'Gap' between grid items is consistent. Use the 'Bento' spacing strategy.",
+    "Charts must have a 'Tooltip' with a custom clean design, not the default library tooltip.",
+    "When displaying currency or large numbers, use 'Intl.NumberFormat' with monospaced font."
+  ]
+}
