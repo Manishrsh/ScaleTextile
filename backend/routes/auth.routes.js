@@ -205,8 +205,7 @@ router.post('/session', async (req, res) => {
     });
 
     const userResponse = await User.findOne({ user_id: user.user_id }, { _id: 0, password: 0 })
-      .populate('role_id')
-      .populate('factory_id');
+      .populate('role_id');
 
     res.json({
       user: userResponse,
