@@ -128,11 +128,11 @@ function Dashboard({ user: initialUser }) {
     { name: 'Power Monitoring', icon: Lightning, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'H-Plant Monitoring', icon: Drop, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'Compressor Monitoring', icon: Wind, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
+    { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance'] },
     { name: 'Order/Beam/Warp', icon: Package, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Transactions', icon: Users, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
+    { name: 'Transactions', icon: Users, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
     { name: 'Reports', icon: FileText, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Settings', icon: Gear, roles: ['SaaS Owner', 'Factory Admin'] }
+    { name: 'Settings', icon: Gear, roles: ['SaaS Owner', 'Factory Admin'], submenus: ['Shift Management', 'Group Configuration', 'Machine Master', 'Role Permissions', 'Color Settings'] }
   ];
 
   const userRole = user?.role?.name;
