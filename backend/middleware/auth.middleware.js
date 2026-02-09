@@ -34,8 +34,7 @@ const authenticateUser = async (req, res, next) => {
 
     // Find user
     const user = await User.findOne({ user_id: session.user_id }, { _id: 0 })
-      .populate('role_id')
-      .populate('factory_id');
+      .populate('role_id');
     
     if (!user || !user.is_active) {
       return res.status(401).json({ error: 'User not found or inactive' });
