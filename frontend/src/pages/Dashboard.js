@@ -302,34 +302,376 @@ function DashboardOverview({ data, loading }) {
 }
 
 function LoomMonitoring({ data, loading }) {
-  if (loading) return <LoadingSpinner />;
+  const [filters, setFilters] = React.useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'all',
+    search: '',
+    weaver: 'all'
+  });
+  const [selectedLoom, setSelectedLoom] = React.useState(null);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [loomTimeline, setLoomTimeline] = React.useState(null);
+  const [autoRefresh, setAutoRefresh] = React.useState(true);
+
   const looms = data.looms || [];
 
+  // Auto refresh every 5 minutes
+  React.useEffect(() => {
+    if (!autoRefresh) return;
+    const interval = setInterval(() => {
+      window.location.reload();
+    }, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [autoRefresh]);
+
+  // Filter looms
+  const filteredLooms = looms.filter(loom => {
+    if (filters.search && !loom.loom_number.toLowerCase().includes(filters.search.toLowerCase())) return false;
+    if (filters.weaver !== 'all' && loom.assigned_weaver_id?.name !== filters.weaver) return false;
+    return true;
+  });
+
+  // Calculate KPIs
+  const kpis = {
+    avgEfficiency: filteredLooms.length > 0 ? (filteredLooms.reduce((sum, l) => sum + l.efficiency, 0) / filteredLooms.length).toFixed(1) : 0,
+    totalRunning: filteredLooms.filter(l => l.status === 'running').length,
+    totalPicks: filteredLooms.reduce((sum, l) => sum + (l.current_picks || 0), 0),
+    fabricLength: (filteredLooms.reduce((sum, l) => sum + (l.current_picks || 0), 0) / 100).toFixed(2),
+    totalStops: filteredLooms.filter(l => l.status === 'stopped').length,
+    online: filteredLooms.filter(l => l.status !== 'offline').length,
+    offline: filteredLooms.filter(l => l.status === 'offline').length
+  };
+
+  const handleRowClick = async (loom) => {
+    setSelectedLoom(loom);
+    setDrawerOpen(true);
+    // Fetch timeline data
+    try {
+      const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline`, { withCredentials: true });
+      setLoomTimeline(response.data.timeline);
+    } catch (error) {
+      console.error('Failed to fetch timeline:', error);
+    }
+  };
+
+  const exportCSV = () => {
+    const headers = ['Loom', 'Status', 'RPM', 'Efficiency', 'Weaver', 'Picks'];
+    const rows = filteredLooms.map(l => [
+      l.loom_number,
+      l.status,
+      Math.round(l.rpm),
+      Math.round(l.efficiency) + '%',
+      l.assigned_weaver_id?.name || 'Unassigned',
+      l.current_picks
+    ]);
+    const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `loom-monitoring-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+  };
+
+  const exportPDF = () => {
+    alert('PDF export - Integration with jsPDF library needed');
+  };
+
+  if (loading) return <LoadingSpinner />;
+
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
-      {looms.map(loom => (
-        <div key={loom._id} className="bg-white rounded-lg border-l-4 p-4" style={{ borderLeftColor: getStatusColor(loom.status) }}>
-          <div className="flex items-center justify-between mb-2">
-            <span className="font-bold text-lg">{loom.loom_number}</span>
-            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: getStatusColor(loom.status) }}></div>
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="bg-white rounded-lg border border-slate-200 p-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <input
+              type="date"
+              value={filters.date}
+              onChange={(e) => setFilters({...filters, date: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+            />
           </div>
-          <div className="space-y-1 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-500">RPM:</span>
-              <span className="font-mono font-bold">{Math.round(loom.rpm)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">Efficiency:</span>
-              <span className="font-mono font-bold">{Math.round(loom.efficiency)}%</span>
-            </div>
-            <div className="mt-2 pt-2 border-t">
-              <span className={`text-xs px-2 py-1 rounded ${getStatusBadge(loom.status)}`}>
-                {loom.status.toUpperCase()}
-              </span>
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Shift</label>
+            <select
+              value={filters.shift}
+              onChange={(e) => setFilters({...filters, shift: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+            >
+              <option value="all">All Shifts</option>
+              <option value="A">Shift A</option>
+              <option value="B">Shift B</option>
+              <option value="C">Shift C</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Search Machine</label>
+            <input
+              type="text"
+              placeholder="Search loom..."
+              value={filters.search}
+              onChange={(e) => setFilters({...filters, search: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Weaver</label>
+            <select
+              value={filters.weaver}
+              onChange={(e) => setFilters({...filters, weaver: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+            >
+              <option value="all">All Weavers</option>
+              {[...new Set(looms.map(l => l.assigned_weaver_id?.name).filter(Boolean))].map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
           </div>
         </div>
-      ))}
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <KPICard label="Avg Efficiency" value={`${kpis.avgEfficiency}%`} color="#10b981" />
+        <KPICard label="Total Running" value={kpis.totalRunning} color="rgb(29, 78, 216)" />
+        <KPICard label="Total Picks" value={kpis.totalPicks.toLocaleString()} color="#8b5cf6" />
+        <KPICard label="Fabric Length" value={`${kpis.fabricLength}m`} color="#f59e0b" />
+        <KPICard label="Total Stops" value={kpis.totalStops} color="#ef4444" />
+        <KPICard label="Online/Offline" value={`${kpis.online}/${kpis.offline}`} color="#64748b" />
+      </div>
+
+      {/* Controls */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.target.checked)}
+              className="w-4 h-4"
+            />
+            Auto-refresh (5m)
+          </label>
+          <span className="text-xs text-gray-500">{filteredLooms.length} machines</span>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={exportCSV}
+            className="px-4 py-2 bg-green-600 text-white rounded-md text-sm font-medium hover:bg-green-700"
+          >
+            Export CSV
+          </button>
+          <button
+            onClick={exportPDF}
+            className="px-4 py-2 bg-red-600 text-white rounded-md text-sm font-medium hover:bg-red-700"
+          >
+            Export PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Loom #</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">RPM</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Efficiency</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Weaver</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Last Stop Reason</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Picks</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredLooms.map(loom => {
+                const effClass = loom.efficiency > 85 ? 'bg-green-50' : loom.efficiency > 70 ? 'bg-yellow-50' : 'bg-red-50';
+                return (
+                  <tr
+                    key={loom._id}
+                    onClick={() => handleRowClick(loom)}
+                    className={`cursor-pointer hover:bg-blue-50 ${effClass}`}
+                  >
+                    <td className="px-4 py-3 font-mono font-bold">{loom.loom_number}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-1 rounded text-xs ${getStatusBadge(loom.status)}`}>
+                        {loom.status.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono">{Math.round(loom.rpm)}</td>
+                    <td className="px-4 py-3 font-mono font-bold">{Math.round(loom.efficiency)}%</td>
+                    <td className="px-4 py-3 text-sm">{loom.assigned_weaver_id?.name || 'Unassigned'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600">N/A</td>
+                    <td className="px-4 py-3 font-mono">{loom.current_picks?.toLocaleString() || 0}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Side Drawer */}
+      {drawerOpen && (
+        <LoomDetailDrawer
+          loom={selectedLoom}
+          timeline={loomTimeline}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function KPICard({ label, value, color }) {
+  return (
+    <div className="bg-white rounded-lg border border-slate-200 p-4">
+      <p className="text-xs text-gray-500 mb-1">{label}</p>
+      <p className="text-2xl font-bold font-mono" style={{ color }}>{value}</p>
+    </div>
+  );
+}
+
+function LoomDetailDrawer({ loom, timeline, onClose }) {
+  if (!loom) return null;
+
+  // Process timeline for chart
+  const timelineData = timeline || [];
+  const last24Hours = timelineData.slice(-288); // Last 24h at 5-min intervals
+  
+  const runningTime = last24Hours.filter(t => t.status === 'running').length * 5;
+  const stoppedTime = last24Hours.filter(t => t.status === 'stopped').length * 5;
+
+  // Group stops
+  const stops = [];
+  let currentStop = null;
+  last24Hours.forEach((log, idx) => {
+    if (log.status === 'stopped') {
+      if (!currentStop) {
+        currentStop = { start: log.timestamp, reason: log.stop_reason, duration: 5 };
+      } else {
+        currentStop.duration += 5;
+      }
+    } else if (currentStop) {
+      stops.push(currentStop);
+      currentStop = null;
+    }
+  });
+
+  const efficiencyChartOption = {
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: last24Hours.map((_, i) => `${i}`) },
+    yAxis: { type: 'value', max: 100 },
+    series: [{
+      type: 'line',
+      data: last24Hours.map(t => t.efficiency || 0),
+      smooth: true,
+      itemStyle: { color: 'rgb(29, 78, 216)' },
+      areaStyle: { color: 'rgba(29, 78, 216, 0.1)' }
+    }]
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
+      <div className="absolute inset-0 bg-black bg-opacity-50"></div>
+      <div
+        className="relative w-full max-w-2xl bg-white shadow-xl overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex items-center justify-between">
+          <h2 className="text-2xl font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
+            {loom.loom_number} Details
+          </h2>
+          <button
+            onClick={onClose}
+            className="text-gray-500 hover:text-gray-700 text-2xl"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="p-6 space-y-6">
+          {/* Basic Info */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="bg-slate-50 rounded-lg p-4">
+              <p className="text-xs text-gray-500 mb-1">Status</p>
+              <p className={`text-lg font-bold px-3 py-1 rounded inline-block ${getStatusBadge(loom.status)}`}>
+                {loom.status.toUpperCase()}
+              </p>
+            </div>
+            <div className="bg-slate-50 rounded-lg p-4">
+              <p className="text-xs text-gray-500 mb-1">Efficiency</p>
+              <p className="text-2xl font-bold font-mono">{Math.round(loom.efficiency)}%</p>
+            </div>
+            <div className="bg-slate-50 rounded-lg p-4">
+              <p className="text-xs text-gray-500 mb-1">RPM</p>
+              <p className="text-2xl font-bold font-mono">{Math.round(loom.rpm)}</p>
+            </div>
+            <div className="bg-slate-50 rounded-lg p-4">
+              <p className="text-xs text-gray-500 mb-1">Weaver</p>
+              <p className="text-lg font-medium">{loom.assigned_weaver_id?.name || 'Unassigned'}</p>
+            </div>
+          </div>
+
+          {/* 24h Timeline */}
+          <div>
+            <h3 className="text-lg font-bold mb-3" style={{ color: 'rgb(29, 78, 216)' }}>24-Hour Timeline</h3>
+            <div className="bg-slate-50 rounded-lg p-4">
+              <div className="flex gap-4 mb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-4 bg-green-500 rounded"></div>
+                  <span className="text-sm">Running: {runningTime}m</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-4 bg-red-500 rounded"></div>
+                  <span className="text-sm">Stopped: {stoppedTime}m</span>
+                </div>
+              </div>
+              <div className="h-12 flex rounded overflow-hidden">
+                {last24Hours.map((log, idx) => (
+                  <div
+                    key={idx}
+                    className="flex-1"
+                    style={{
+                      backgroundColor: log.status === 'running' ? '#10b981' : log.status === 'stopped' ? '#ef4444' : '#94a3b8'
+                    }}
+                    title={`${log.status} - ${new Date(log.timestamp).toLocaleTimeString()}`}
+                  ></div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Stop List */}
+          <div>
+            <h3 className="text-lg font-bold mb-3" style={{ color: 'rgb(29, 78, 216)' }}>Recent Stops</h3>
+            <div className="space-y-2">
+              {stops.slice(0, 10).map((stop, idx) => (
+                <div key={idx} className="bg-red-50 border-l-4 border-red-500 rounded p-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm font-medium">{stop.reason || 'Unknown'}</span>
+                    <span className="text-xs font-mono">{stop.duration}m</span>
+                  </div>
+                  <p className="text-xs text-gray-600 mt-1">{new Date(stop.start).toLocaleString()}</p>
+                </div>
+              ))}
+              {stops.length === 0 && (
+                <p className="text-sm text-gray-500 text-center py-4">No stops recorded</p>
+              )}
+            </div>
+          </div>
+
+          {/* Efficiency Chart */}
+          <div>
+            <h3 className="text-lg font-bold mb-3" style={{ color: 'rgb(29, 78, 216)' }}>Efficiency Trend (24h)</h3>
+            <ReactEChartsCore echarts={echarts} option={efficiencyChartOption} style={{ height: 200 }} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
