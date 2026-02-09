@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
-  House, Factory, Lightning, Droplet, Wind, ChartBar,
-  Package, Users, FileText, Gear, SignOut, List, BellRinging
+  House, Factory, Lightning, Drop, Wind, ChartBar,
+  Package, Users, FileText, Gear, SignOut, List, Bell
 } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
