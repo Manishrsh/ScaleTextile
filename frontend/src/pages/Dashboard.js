@@ -252,7 +252,7 @@ function DashboardOverview({ data, loading }) {
       {/* Alerts */}
       <div className="bg-white rounded-lg border border-slate-200 p-6">
         <div className="flex items-center gap-2 mb-4">
-          <BellRinging size={20} className="text-[#2563eb]" />
+          <Bell size={20} className="text-[#2563eb]" />
           <h3 className="text-sm font-medium text-gray-500 uppercase tracking-widest">
             Active Alerts
           </h3>
