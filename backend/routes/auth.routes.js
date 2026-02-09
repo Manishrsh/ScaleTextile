@@ -92,7 +92,7 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
 
     // Find user
-    const user = await User.findOne({ email }).populate('role_id').populate('factory_id');
+    const user = await User.findOne({ email }).populate('role_id');
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
