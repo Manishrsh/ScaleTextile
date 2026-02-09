@@ -143,6 +143,14 @@ function Dashboard({ user: initialUser }) {
         return <CompressorMonitoring data={data} loading={loading} />;
       case 'Analytics':
         return <Analytics data={data} loading={loading} />;
+      case 'Order/Beam/Warp':
+        return <OrdersPage />;
+      case 'Transactions':
+        return <TransactionsPage />;
+      case 'Reports':
+        return <ReportsPage />;
+      case 'Settings':
+        return <SettingsPage />;
       default:
         return <ComingSoon title={activeMenu} />;
     }
