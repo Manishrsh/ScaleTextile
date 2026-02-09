@@ -14,7 +14,7 @@ router.use(authenticateUser);
 // Dashboard Overview
 router.get('/overview', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
+    const factoryId = req.user.factory_id;
     
     // Get loom statistics
     const looms = await Loom.find({ factory_id: factoryId });
