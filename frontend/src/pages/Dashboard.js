@@ -19,6 +19,15 @@ import OrdersPage from './OrdersPage';
 import TransactionsPage from './TransactionsPage';
 import ReportsPage from './ReportsPage';
 import SettingsPage from './SettingsPage';
+import LongStopScreen from './LongStopScreen';
+import GroupPerformanceScreen from './GroupPerformanceScreen';
+import GroupConfigScreen from './GroupConfigScreen';
+import MachineMasterScreen from './MachineMasterScreen';
+import WeaverAssignmentScreen from './WeaverAssignmentScreen';
+import EmployeeManagementScreen from './EmployeeManagementScreen';
+import ShiftManagementScreen from './ShiftManagementScreen';
+import RolePermissionScreen from './RolePermissionScreen';
+import ColorSettingsScreen from './ColorSettingsScreen';
 
 echarts.use([
   LineChart,
