@@ -12,12 +12,12 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 
 // Helper to generate custom user_id
 const generateUserId = () => {
-  return `user_${uuidv4().replace(/-/g, '').substring(0, 12)}`;
+  return `user_${crypto.randomBytes(6).toString('hex')}`;
 };
 
 // Helper to create session
 const createSession = async (userId) => {
-  const sessionToken = `session_${uuidv4().replace(/-/g, '')}`;
+  const sessionToken = `session_${crypto.randomBytes(16).toString('hex')}`;
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
 
