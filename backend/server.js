@@ -19,9 +19,22 @@ const whatsappRoutes = require('./routes/whatsapp.routes');
 
 const app = express();
 
-// Middleware
+// Middleware - CORS configuration
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
+  process.env.FRONTEND_URL
+].filter(Boolean);
+
+// Allow Codespaces domains dynamically
+if (process.env.NODE_ENV === 'development') {
+  allowedOrigins.push(/\.app\.github\.dev$/);
+}
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: allowedOrigins,
   credentials: true
 }));
 app.use(express.json());

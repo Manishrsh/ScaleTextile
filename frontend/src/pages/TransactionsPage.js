@@ -11,28 +11,28 @@ function TransactionsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const fetchData = async () => {
+      setLoading(true);
+      try {
+        if (activeTab === 'employees') {
+          const response = await axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true });
+          setEmployees(response.data.employees || []);
+        } else if (activeTab === 'attendance') {
+          const response = await axios.get(`${API_URL}/api/transactions/attendance`, { withCredentials: true });
+          setAttendance(response.data.attendance || []);
+        } else {
+          const response = await axios.get(`${API_URL}/api/transactions/weaver-loom-mapping`, { withCredentials: true });
+          setMappings(response.data.mappings || []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchData();
   }, [activeTab]);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      if (activeTab === 'employees') {
-        const response = await axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true });
-        setEmployees(response.data.employees || []);
-      } else if (activeTab === 'attendance') {
-        const response = await axios.get(`${API_URL}/api/transactions/attendance`, { withCredentials: true });
-        setAttendance(response.data.attendance || []);
-      } else {
-        const response = await axios.get(`${API_URL}/api/transactions/weaver-loom-mapping`, { withCredentials: true });
-        setMappings(response.data.mappings || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div>

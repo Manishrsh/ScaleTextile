@@ -11,28 +11,28 @@ function SettingsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const fetchData = async () => {
+      setLoading(true);
+      try {
+        if (activeTab === 'shifts' || activeTab === 'thresholds') {
+          const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
+          setSettings(response.data.settings);
+        } else if (activeTab === 'users') {
+          const response = await axios.get(`${API_URL}/api/settings/users`, { withCredentials: true });
+          setUsers(response.data.users || []);
+        } else if (activeTab === 'roles') {
+          const response = await axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true });
+          setRoles(response.data.roles || []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch settings:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchData();
   }, [activeTab]);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      if (activeTab === 'shifts' || activeTab === 'thresholds') {
-        const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
-        setSettings(response.data.settings);
-      } else if (activeTab === 'users') {
-        const response = await axios.get(`${API_URL}/api/settings/users`, { withCredentials: true });
-        setUsers(response.data.users || []);
-      } else if (activeTab === 'roles') {
-        const response = await axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true });
-        setRoles(response.data.roles || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch settings:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div>

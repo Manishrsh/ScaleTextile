@@ -37,9 +37,15 @@ function Login() {
 
     try {
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+      
+      // Only send required fields based on mode
+      const payload = isLogin 
+        ? { email: formData.email, password: formData.password }
+        : formData;
+      
       const response = await axios.post(
         `${API_URL}${endpoint}`,
-        formData,
+        payload,
         { withCredentials: true }
       );
 

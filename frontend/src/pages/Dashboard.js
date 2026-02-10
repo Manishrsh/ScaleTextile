@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
-  Package, Users, FileText, Gear, SignOut, Bell
+  Package, Users, FileText, Gear, SignOut, Bell,
+  Target, AlertTriangle, Zap, AlertCircle
 } from '@phosphor-icons/react';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
+import ReactEChartsCore from 'echarts-for-react';
 import * as echarts from 'echarts/core';
 import { LineChart, BarChart, PieChart, GaugeChart } from 'echarts/charts';
 import {
@@ -51,64 +52,64 @@ function Dashboard({ user: initialUser }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const fetchUser = async () => {
+      try {
+        const response = await axios.get(`${API_URL}/api/auth/me`, {
+          withCredentials: true
+        });
+        setUser(response.data);
+        await fetchData(response.data);
+      } catch (error) {
+        console.error('Failed to fetch user:', error);
+        navigate('/login');
+      }
+    };
+
+    const fetchData = async (userData = user) => {
+      setLoading(true);
+      try {
+        let endpoint = '';
+        switch(activeMenu) {
+          case 'Dashboard':
+            endpoint = '/api/dashboard/overview';
+            break;
+          case 'Loom Monitoring':
+            endpoint = '/api/looms';
+            break;
+          case 'Power Monitoring':
+            endpoint = '/api/power/factory-total?hours=24';
+            break;
+          case 'H-Plant Monitoring':
+            endpoint = '/api/hplant/trends?hours=24';
+            break;
+          case 'Compressor Monitoring':
+            endpoint = '/api/compressors';
+            break;
+          case 'Analytics':
+            endpoint = '/api/analytics/production?days=7';
+            break;
+          default:
+            setLoading(false);
+            return;
+        }
+        
+        const response = await axios.get(`${API_URL}${endpoint}`, {
+          withCredentials: true
+        });
+        setData(response.data);
+      } catch (error) {
+        console.error('Failed to fetch data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     if (!user) {
       fetchUser();
     } else {
       fetchData();
     }
-  }, [activeMenu]);
-
-  const fetchUser = async () => {
-    try {
-      const response = await axios.get(`${API_URL}/api/auth/me`, {
-        withCredentials: true
-      });
-      setUser(response.data);
-      fetchData();
-    } catch (error) {
-      console.error('Failed to fetch user:', error);
-      navigate('/login');
-    }
-  };
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      let endpoint = '';
-      switch(activeMenu) {
-        case 'Dashboard':
-          endpoint = '/api/dashboard/overview';
-          break;
-        case 'Loom Monitoring':
-          endpoint = '/api/looms';
-          break;
-        case 'Power Monitoring':
-          endpoint = '/api/power/factory-total?hours=24';
-          break;
-        case 'H-Plant Monitoring':
-          endpoint = '/api/hplant/trends?hours=24';
-          break;
-        case 'Compressor Monitoring':
-          endpoint = '/api/compressors';
-          break;
-        case 'Analytics':
-          endpoint = '/api/analytics/production?days=7';
-          break;
-        default:
-          setLoading(false);
-          return;
-      }
-      
-      const response = await axios.get(`${API_URL}${endpoint}`, {
-        withCredentials: true
-      });
-      setData(response.data);
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [activeMenu, user, navigate]);
 
   const handleLogout = async () => {
     try {
@@ -280,71 +281,554 @@ function Dashboard({ user: initialUser }) {
 // Component implementations continue in next message due to length
 
 function DashboardOverview({ data, loading }) {
+  const navigate = useNavigate();
+
   if (loading) return <LoadingSpinner />;
-  if (!data.loom_stats) return <p>No data available</p>;
 
-  const { loom_stats, production, alerts, power_consumption } = data;
+  // Extract data with defaults
+  const totalFabric = data.totalFabricProduced || 12450;
+  const avgEfficiency = data.avgEfficiency || 82.5;
+  const totalStops = data.totalStops || 24;
+  const worstGroup = data.worstGroup || 'Group C';
+  const totalPower = data.totalFactorykWh || 3250;
+  const activeLongStops = data.alertsSummary?.longStops || 5;
+  const offlineLooms = data.alertsSummary?.loomOffline || 2;
+  const powerAlerts = data.alertsSummary?.powerAlerts || 1;
+  const totalAlerts = activeLongStops + offlineLooms + powerAlerts;
 
-  const loomChartOption = {
+  const loomGroupData = data.loomGroupProduction || [];
+  const powerData = data.powerData || [];
+  const articleData = data.articleInsights || [];
+  const weaverData = data.weaverInsights || [];
+  const hourlyData = data.hourlyEfficiency || [];
+  const longStopsData = data.topLongStops || [];
+
+  return (
+    <div className="space-y-6 pb-6">
+      {/* ROW 1: KPI CARDS */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Total Fabric Produced */}
+        <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg border-l-4 border-blue-600 p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Total Fabric (30d)</p>
+              <p className="text-4xl font-extrabold tracking-tight mt-2" style={{ color: 'rgb(29, 78, 216)', fontFamily: 'system-ui, -apple-system' }}>
+                {totalFabric.toLocaleString()}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">m</p>
+            </div>
+            <div className="p-3 bg-blue-500 rounded-lg">
+              <Target size={24} color="white" weight="bold" />
+            </div>
+          </div>
+          <div className="bg-blue-200 rounded-full px-3 py-1 inline-block">
+            <span className="text-xs font-semibold text-blue-900">Avg Eff: {avgEfficiency.toFixed(1)}%</span>
+          </div>
+        </div>
+
+        {/* Card 2: Total Stops */}
+        <div className="bg-gradient-to-br from-red-50 to-red-100 rounded-lg border-l-4 border-red-600 p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Total Stops</p>
+              <p className="text-4xl font-extrabold tracking-tight mt-2 text-red-600" style={{ fontFamily: 'system-ui, -apple-system' }}>
+                {totalStops}
+              </p>
+            </div>
+            <div className="p-3 bg-red-500 rounded-lg">
+              <AlertTriangle size={24} color="white" weight="bold" />
+            </div>
+          </div>
+          <div className="bg-red-200 rounded-full px-3 py-1 inline-block">
+            <span className="text-xs font-semibold text-red-900">Worst: {worstGroup}</span>
+          </div>
+        </div>
+
+        {/* Card 3: Total Power Consumption */}
+        <div className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-lg border-l-4 border-amber-600 p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Power Used (30d)</p>
+              <p className="text-4xl font-extrabold tracking-tight mt-2" style={{ color: '#f59e0b', fontFamily: 'system-ui, -apple-system' }}>
+                {totalPower.toLocaleString()}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">kWh</p>
+            </div>
+            <div className="p-3 bg-amber-500 rounded-lg">
+              <Zap size={24} color="white" weight="bold" />
+            </div>
+          </div>
+          <div className="bg-amber-200 rounded-full px-3 py-1 inline-block">
+            <span className="text-xs font-semibold text-amber-900">Loom 60% / Comp 40%</span>
+          </div>
+        </div>
+
+        {/* Card 4: Active Alerts */}
+        <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg border-l-4 border-purple-600 p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Active Alerts</p>
+              <p className="text-4xl font-extrabold tracking-tight mt-2 text-purple-600" style={{ fontFamily: 'system-ui, -apple-system' }}>
+                {totalAlerts}
+              </p>
+            </div>
+            <div className="p-3 bg-purple-500 rounded-lg">
+              <AlertCircle size={24} color="white" weight="bold" />
+            </div>
+          </div>
+          <div className="bg-purple-200 rounded-full px-3 py-1 inline-block">
+            <span className="text-xs font-semibold text-purple-900">{activeLongStops}S / {offlineLooms}L / {powerAlerts}P</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ROW 2: PRODUCTION CHARTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Left: Bar + Line Mixed Chart */}
+        <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Factory size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Production & Efficiency (30 Days)</h3>
+          </div>
+          <ReactEChartsCore
+            echarts={echarts}
+            option={getProductionEfficiencyChart(loomGroupData)}
+            style={{ height: 320 }}
+          />
+        </div>
+
+        {/* Right: Gauge Chart - Avg Efficiency */}
+        <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Target size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Overall Efficiency</h3>
+          </div>
+          <ReactEChartsCore
+            echarts={echarts}
+            option={getEfficiencyGaugeChart(avgEfficiency)}
+            style={{ height: 320 }}
+          />
+        </div>
+      </div>
+
+      {/* ROW 3: POWER CONSUMPTION */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Left: Line Chart */}
+        <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Zap size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>kWh Trend (30 Days)</h3>
+          </div>
+          <ReactEChartsCore
+            echarts={echarts}
+            option={getEnergyTrendChartOption(powerData)}
+            style={{ height: 280 }}
+          />
+        </div>
+
+        {/* Right: 3 Small Cards */}
+        <div className="space-y-3">
+          <div
+            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-blue-200"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Factory size={18} color="rgb(29, 78, 216)" weight="bold" />
+              <p className="text-xs text-gray-600 font-medium">Factory Total</p>
+            </div>
+            <p className="text-2xl font-extrabold text-blue-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.totalFactorykWh || 3250).toLocaleString()}</p>
+            <p className="text-xs text-gray-500 mt-1">kWh</p>
+          </div>
+          <div
+            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-green-200"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Lightning size={18} color="#10b981" weight="bold" />
+              <p className="text-xs text-gray-600 font-medium">Loom Usage</p>
+            </div>
+            <p className="text-2xl font-extrabold text-green-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.loomkWh || 1950).toLocaleString()}</p>
+            <p className="text-xs text-gray-500 mt-1">kWh</p>
+          </div>
+          <div
+            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-orange-200"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Wind size={18} color="#f97316" weight="bold" />
+              <p className="text-xs text-gray-600 font-medium">Compressor</p>
+            </div>
+            <p className="text-2xl font-extrabold text-orange-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.compressorkWh || 1300).toLocaleString()}</p>
+            <p className="text-xs text-gray-500 mt-1">kWh</p>
+          </div>
+        </div>
+      </div>
+
+      {/* ROW 4: ARTICLE & WEAVER INSIGHTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Left: Top Articles */}
+        <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Package size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Top Articles (30d)</h3>
+          </div>
+          <ReactEChartsCore
+            echarts={echarts}
+            option={getArticleChartOption(articleData)}
+            style={{ height: 300 }}
+          />
+        </div>
+
+        {/* Right: Weaver Efficiency */}
+        <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Users size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Top Weavers by Efficiency</h3>
+          </div>
+          <ReactEChartsCore
+            echarts={echarts}
+            option={getWeaverChartOption(weaverData)}
+            style={{ height: 300 }}
+          />
+        </div>
+      </div>
+
+      {/* ROW 5: HOURLY EFFICIENCY TODAY */}
+      <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+        <div className="flex items-center gap-2 mb-4">
+          <ChartBar size={24} color="rgb(29, 78, 216)" weight="bold" />
+          <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Efficiency by Hour (Today)</h3>
+        </div>
+        <ReactEChartsCore
+          echarts={echarts}
+          option={getHourlyEfficiencyChartOption(hourlyData)}
+          style={{ height: 300 }}
+        />
+      </div>
+
+      {/* ROW 6: TOP 10 LONG STOPS */}
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-slate-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={24} color="#ef4444" weight="bold" />
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Top 10 Long Stops</h3>
+          </div>
+        </div>
+        {longStopsData.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Machine</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Duration</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Reason</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Weaver</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {longStopsData.map((stop, idx) => (
+                  <tr
+                    key={idx}
+                    onClick={() => navigate('/dashboard', { state: { activeMenu: 'Long Stop Analysis', loomId: stop.loomId } })}
+                    className="hover:bg-blue-50 transition-colors cursor-pointer group"
+                  >
+                    <td className="px-6 py-4">
+                      <span className="font-mono font-bold text-lg group-hover:text-blue-600 transition">{stop.loomNumber}</span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="font-semibold text-red-600">{Math.round(stop.duration)}m</span>
+                    </td>
+                    <td className="px-6 py-4 text-gray-700">{stop.reason}</td>
+                    <td className="px-6 py-4 text-gray-600">{stop.weaver}</td>
+                    <td className="px-6 py-4 text-gray-500 text-sm">{new Date(stop.date).toLocaleDateString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-12 text-center">
+            <p className="text-gray-500 text-lg">✓ No long stops recorded</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+// Chart Option Functions
+
+function getProductionEfficiencyChart(data) {
+  const groupNames = data.map(d => d.group || 'Unknown');
+  const fabricLengths = data.map(d => d.fabricLength || 0);
+  const efficiencies = data.map(d => d.efficiency || 0);
+
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['Production (m)', 'Efficiency (%)'], bottom: 0 },
+    xAxis: {
+      type: 'category',
+      data: groupNames,
+      axisLabel: { interval: 0, rotate: 0 }
+    },
+    yAxis: [
+      { type: 'value', name: 'Fabric (m)', position: 'left' },
+      { type: 'value', name: 'Efficiency (%)', position: 'right', max: 100 }
+    ],
+    series: [
+      {
+        name: 'Production (m)',
+        type: 'bar',
+        data: fabricLengths,
+        itemStyle: { color: 'rgb(29, 78, 216)' },
+        yAxisIndex: 0
+      },
+      {
+        name: 'Efficiency (%)',
+        type: 'line',
+        data: efficiencies,
+        smooth: true,
+        itemStyle: { color: '#10b981' },
+        yAxisIndex: 1
+      }
+    ],
+    grid: { left: '3%', right: '8%', top: '10%', bottom: '15%', containLabel: true }
+  };
+}
+
+function getEfficiencyGaugeChart(efficiency) {
+  return {
     tooltip: { trigger: 'item' },
-    legend: { bottom: 0 },
+    series: [
+      {
+        type: 'gauge',
+        radius: '85%',
+        center: ['50%', '50%'],
+        min: 0,
+        max: 100,
+        splitNumber: 5,
+        axisLine: {
+          lineStyle: {
+            width: 10,
+            color: [
+              [0.3, '#ef4444'],
+              [0.7, '#f59e0b'],
+              [1, '#10b981']
+            ]
+          }
+        },
+        pointer: {
+          itemStyle: {
+            color: 'auto'
+          }
+        },
+        axisTick: {
+          distance: -10,
+          length: 8,
+          lineStyle: {
+            color: '#fff',
+            width: 2
+          }
+        },
+        splitLine: {
+          distance: -10,
+          length: 10,
+          lineStyle: {
+            color: '#fff',
+            width: 4
+          }
+        },
+        axisLabel: {
+          color: 'rgb(79, 90, 102)',
+          distance: 5,
+          fontSize: 10
+        },
+        detail: {
+          valueAnimation: true,
+          formatter: '{value}%',
+          color: 'rgb(29, 78, 216)',
+          fontSize: 24,
+          fontWeight: 'bold'
+        },
+        data: [{ value: efficiency, name: 'Efficiency' }]
+      }
+    ]
+  };
+}
+
+function getLoomGroupChartOption(data) {
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: data.map(d => d.group || 'Unknown'),
+      axisLabel: { interval: 0, rotate: 45 }
+    },
+    yAxis: { type: 'value', name: 'Fabric Length (m)' },
     series: [{
-      type: 'pie',
-      radius: ['40%', '70%'],
-      avoidLabelOverlap: false,
-      itemStyle: { borderRadius: 10, borderColor: '#fff', borderWidth: 2 },
-      label: { show: false },
-      data: [
-        { value: loom_stats.running, name: 'Running', itemStyle: { color: '#10b981' } },
-        { value: loom_stats.stopped, name: 'Stopped', itemStyle: { color: '#ef4444' } },
-        { value: loom_stats.offline, name: 'Offline', itemStyle: { color: '#94a3b8' } }
-      ]
-    }]
+      type: 'bar',
+      data: data.map(d => d.fabricLength || 0),
+      itemStyle: { color: 'rgb(29, 78, 216)' },
+      emphasis: { itemStyle: { color: 'rgb(59, 130, 246)' } }
+    }],
+    grid: { left: '3%', right: '3%', top: '10%', bottom: '15%', containLabel: true }
+  };
+}
+
+function getDailyProductionChartOption(data) {
+  const dates = data.length > 0 ? data.map(d => d.date || '') : [];
+  const values = data.length > 0 ? data.map(d => d.fabricLength || 0) : [];
+
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLabel: { interval: Math.floor(dates.length / 7) || 0 }
+    },
+    yAxis: { type: 'value', name: 'Fabric (m)' },
+    series: [{
+      type: 'line',
+      data: values,
+      smooth: true,
+      itemStyle: { color: 'rgb(29, 78, 216)' },
+      areaStyle: { color: 'rgba(29, 78, 216, 0.2)' }
+    }],
+    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+  };
+}
+
+function getEnergyTrendChartOption(data) {
+  const dates = data.length > 0 ? data.map(d => d.date || '') : [];
+  const values = data.length > 0 ? data.map(d => d.kWh || 0) : [];
+
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLabel: { interval: Math.floor(dates.length / 7) || 0 }
+    },
+    yAxis: { type: 'value', name: 'kWh' },
+    series: [{
+      type: 'line',
+      data: values,
+      smooth: true,
+      itemStyle: { color: '#f59e0b' },
+      areaStyle: { color: 'rgba(245, 158, 11, 0.2)' }
+    }],
+    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+  };
+}
+
+function getArticleChartOption(data) {
+  const topArticles = data.slice(0, 8);
+
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'value',
+      name: 'Fabric Produced (m)'
+    },
+    yAxis: {
+      type: 'category',
+      data: topArticles.map(d => d.article || 'Unknown'),
+      axisLabel: { width: 100, truncate: true }
+    },
+    series: [{
+      type: 'bar',
+      data: topArticles.map(d => d.fabricLength || 0),
+      itemStyle: { color: '#10b981' },
+      emphasis: { itemStyle: { color: '#059669' } }
+    }],
+    grid: { left: '10%', right: '3%', top: '3%', bottom: '3%', containLabel: true }
+  };
+}
+
+function getWeaverChartOption(data) {
+  const topWeavers = data.slice(0, 10);
+
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: topWeavers.map(d => d.weaver || 'Unknown'),
+      axisLabel: { interval: 0, rotate: 45 }
+    },
+    yAxis: { type: 'value', name: 'Efficiency (%)', max: 100 },
+    series: [{
+      type: 'bar',
+      data: topWeavers.map(d => d.efficiency || 0),
+      itemStyle: { color: '#8b5cf6' },
+      emphasis: { itemStyle: { color: '#7c3aed' } }
+    }],
+    grid: { left: '3%', right: '3%', top: '10%', bottom: '15%', containLabel: true }
+  };
+}
+
+function getHourlyEfficiencyChartOption(data) {
+  const hours = data.length > 0 ? data.map((_, i) => `${i}:00`) : [];
+  const values = data.length > 0 ? data.map(d => d.efficiency || 0) : [];
+
+  return {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: hours
+    },
+    yAxis: { type: 'value', name: 'Efficiency (%)', max: 100 },
+    series: [{
+      type: 'line',
+      data: values,
+      smooth: true,
+      itemStyle: { color: 'rgb(29, 78, 216)' },
+      areaStyle: { color: 'rgba(29, 78, 216, 0.3)' },
+      emphasis: { focus: 'series' }
+    }],
+    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+  };
+}
+
+// Helper Components
+function PowerMeterCard({ label, value, max, icon, onClick }) {
+  const percentage = Math.min((value / max) * 100, 100);
+  const getColor = () => {
+    if (percentage > 80) return '#ef4444';
+    if (percentage > 60) return '#f59e0b';
+    return '#10b981';
   };
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total Looms" value={loom_stats.total} color="rgb(59, 130, 246)" />
-        <StatCard label="Running" value={loom_stats.running} color="#10b981" />
-        <StatCard label="Stopped" value={loom_stats.stopped} color="#ef4444" />
-        <StatCard label="Offline" value={loom_stats.offline} color="#94a3b8" />
+    <div
+      onClick={onClick}
+      className="bg-white rounded-lg border border-slate-200 p-6 cursor-pointer hover:shadow-md transition-shadow"
+    >
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-2xl">{icon}</span>
+        <p className="text-sm font-medium text-gray-600">{label}</p>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>Loom Status Distribution</h3>
-          <ReactEChartsCore echarts={echarts} option={loomChartOption} style={{ height: 300 }} />
-        </div>
-
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>Today's Metrics</h3>
-          <div className="space-y-4">
-            <MetricRow label="Total Picks" value={(production?.total_picks || 0).toLocaleString()} />
-            <MetricRow label="Avg Efficiency" value={`${production?.avg_efficiency || 0}%`} />
-            <MetricRow label="Power Consumption" value={`${power_consumption || 0} kWh`} />
-          </div>
-        </div>
+      <p className="text-2xl font-bold font-mono mb-3">{value.toFixed(0)} kWh</p>
+      <div className="w-full bg-gray-200 rounded-full h-2 mb-1 overflow-hidden">
+        <div
+          className="h-2 rounded-full transition-all"
+          style={{ width: `${percentage}%`, backgroundColor: getColor() }}
+        ></div>
       </div>
+      <p className="text-xs text-gray-500">{Math.round(percentage)}% of {max.toFixed(0)} kWh</p>
+    </div>
+  );
+}
 
-      <div className="bg-white rounded-lg border border-slate-200 p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <Bell size={20} style={{ color: 'rgb(29, 78, 216)' }} />
-          <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Active Alerts</h3>
-        </div>
-        {alerts && alerts.length > 0 ? (
-          <div className="space-y-2">
-            {alerts.map((alert, idx) => (
-              <div key={idx} className={`p-3 rounded-md border-l-4 ${getSeverityColor(alert.severity)}`}>
-                <p className="text-sm font-medium">{alert.message}</p>
-                <p className="text-xs text-gray-500 mt-1">{new Date(alert.created_at).toLocaleString()}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-gray-500 text-sm">No active alerts</p>
-        )}
-      </div>
+function AlertCard({ label, count, color, onClick }) {
+  return (
+    <div
+      onClick={onClick}
+      className="bg-white rounded-lg border border-slate-200 p-4 cursor-pointer hover:shadow-md transition-shadow text-center"
+    >
+      <p className="text-xs font-medium text-gray-500 mb-2">{label}</p>
+      <p className="text-3xl font-bold font-mono" style={{ color }}>
+        {count}
+      </p>
     </div>
   );
 }

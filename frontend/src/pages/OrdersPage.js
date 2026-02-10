@@ -10,25 +10,25 @@ function OrdersPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const fetchData = async () => {
+      setLoading(true);
+      try {
+        if (activeTab === 'orders') {
+          const response = await axios.get(`${API_URL}/api/orders`, { withCredentials: true });
+          setOrders(response.data.orders || []);
+        } else {
+          const response = await axios.get(`${API_URL}/api/orders/beams`, { withCredentials: true });
+          setBeams(response.data.beams || []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchData();
   }, [activeTab]);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      if (activeTab === 'orders') {
-        const response = await axios.get(`${API_URL}/api/orders`, { withCredentials: true });
-        setOrders(response.data.orders || []);
-      } else {
-        const response = await axios.get(`${API_URL}/api/orders/beams`, { withCredentials: true });
-        setBeams(response.data.beams || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div>

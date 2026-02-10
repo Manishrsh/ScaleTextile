@@ -3,42 +3,42 @@ import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
+const MENUS = [
+  'Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring',
+  'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions',
+  'Reports', 'Settings'
+];
+
 function RolePermissionScreen() {
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState({});
 
-  const menus = [
-    'Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring',
-    'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions',
-    'Reports', 'Settings'
-  ];
-
   useEffect(() => {
+    const fetchRoles = async () => {
+      try {
+        const response = await axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true });
+        const rolesData = response.data.roles || [];
+        setRoles(rolesData);
+        
+        // Initialize permissions
+        const perms = {};
+        rolesData.forEach(role => {
+          perms[role._id] = {};
+          MENUS.forEach(menu => {
+            perms[role._id][menu] = {
+              canView: role.permissions?.menus?.includes(menu) || false,
+              canEdit: role.permissions?.apis?.includes('*') || false
+            };
+          });
+        });
+        setPermissions(perms);
+      } catch (error) {
+        console.error('Failed to fetch roles:', error);
+      }
+    };
+
     fetchRoles();
   }, []);
-
-  const fetchRoles = async () => {
-    try {
-      const response = await axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true });
-      const rolesData = response.data.roles || [];
-      setRoles(rolesData);
-      
-      // Initialize permissions
-      const perms = {};
-      rolesData.forEach(role => {
-        perms[role._id] = {};
-        menus.forEach(menu => {
-          perms[role._id][menu] = {
-            canView: role.permissions?.menus?.includes(menu) || false,
-            canEdit: role.permissions?.apis?.includes('*') || false
-          };
-        });
-      });
-      setPermissions(perms);
-    } catch (error) {
-      console.error('Failed to fetch roles:', error);
-    }
-  };
 
   const handlePermissionChange = (roleId, menu, type) => {
     setPermissions({
@@ -92,7 +92,7 @@ function RolePermissionScreen() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {menus.map(menu => (
+            {MENUS.map(menu => (
               <tr key={menu} className="hover:bg-slate-50">
                 <td className="px-4 py-3 font-medium sticky left-0 bg-white">{menu}</td>
                 {roles.map(role => (
