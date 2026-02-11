@@ -7,6 +7,7 @@ const cookieParser = require('cookie-parser');
 const authRoutes = require('./routes/auth.routes');
 const dashboardRoutes = require('./routes/dashboard.routes');
 const loomRoutes = require('./routes/loom.routes');
+const groupRoutes = require('./routes/group.routes');
 const powerRoutes = require('./routes/power.routes');
 const hplantRoutes = require('./routes/hplant.routes');
 const compressorRoutes = require('./routes/compressor.routes');
@@ -60,6 +61,7 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/looms', loomRoutes);
+app.use('/api/groups', groupRoutes);
 app.use('/api/power', powerRoutes);
 app.use('/api/hplant', hplantRoutes);
 app.use('/api/compressors', compressorRoutes);

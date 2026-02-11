@@ -5,6 +5,7 @@ const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const PunchLog = require('../models/PunchLog.model');
 const Loom = require('../models/Loom.model');
+const LoomLog = require('../models/LoomLog.model');
 
 router.use(authenticateUser);
 
@@ -31,6 +32,83 @@ router.post('/employees', checkRole(['SaaS Owner', 'Factory Admin']), async (req
   } catch (error) {
     console.error('Add employee error:', error);
     res.status(500).json({ error: 'Failed to add employee' });
+  }
+});
+
+// Get daily weaver efficiency for a week
+// Query: GET /api/transactions/weaver-daily-efficiency?weaver_id=xxx&startDate=2026-02-10&endDate=2026-02-16
+router.get('/weaver-daily-efficiency', async (req, res) => {
+  try {
+    const { weaver_id, startDate, endDate } = req.query;
+    const factoryId = req.user.factory_id?._id;
+
+    if (!weaver_id || !startDate || !endDate) {
+      return res.status(400).json({ error: 'Missing required parameters: weaver_id, startDate, endDate' });
+    }
+
+    // Get all looms assigned to this weaver
+    const looms = await Loom.find({
+      factory_id: factoryId,
+      assigned_weaver_id: weaver_id
+    }).select('_id');
+
+    if (looms.length === 0) {
+      // Return all zeros if weaver has no assigned looms
+      const dayRange = [];
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        dayRange.push({ date: d.toISOString().split('T')[0], efficiency: 0 });
+      }
+      return res.json({ daily_efficiency: dayRange });
+    }
+
+    const loomIds = looms.map(l => l._id);
+
+    // Get efficiency logs for these looms in the date range
+    const logs = await LoomLog.find({
+      loom_id: { $in: loomIds },
+      timestamp: {
+        $gte: new Date(startDate),
+        $lte: new Date(new Date(endDate).getTime() + 24 * 60 * 60 * 1000)
+      },
+      efficiency: { $ne: null }
+    }).select('timestamp efficiency');
+
+    // Group efficiency by date and calculate daily average
+    const efficiencyByDate = {};
+    logs.forEach(log => {
+      const date = log.timestamp.toISOString().split('T')[0];
+      if (!efficiencyByDate[date]) {
+        efficiencyByDate[date] = [];
+      }
+      if (log.efficiency > 0) {
+        efficiencyByDate[date].push(log.efficiency);
+      }
+    });
+
+    // Calculate daily averages
+    const dailyEfficiency = [];
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const dateStr = d.toISOString().split('T')[0];
+      const dayEfficiencies = efficiencyByDate[dateStr] || [];
+      const avgEfficiency = dayEfficiencies.length > 0
+        ? (dayEfficiencies.reduce((a, b) => a + b, 0) / dayEfficiencies.length).toFixed(1)
+        : 0;
+      
+      dailyEfficiency.push({
+        date: dateStr,
+        efficiency: parseFloat(avgEfficiency)
+      });
+    }
+
+    res.json({ daily_efficiency: dailyEfficiency });
+  } catch (error) {
+    console.error('Get weaver daily efficiency error:', error);
+    res.status(500).json({ error: 'Failed to fetch weaver efficiency data' });
   }
 });
 

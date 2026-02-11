@@ -10,6 +10,10 @@ const loomSchema = new mongoose.Schema({
     ref: 'Factory',
     required: true
   },
+  loom_group: {
+    type: String,
+    default: null
+  },
   article_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Article'
@@ -58,5 +62,6 @@ const loomSchema = new mongoose.Schema({
 loomSchema.index({ factory_id: 1, loom_number: 1 }, { unique: true });
 loomSchema.index({ status: 1 });
 loomSchema.index({ assigned_weaver_id: 1 });
+loomSchema.index({ factory_id: 1, loom_group: 1 });
 
 module.exports = mongoose.model('Loom', loomSchema);

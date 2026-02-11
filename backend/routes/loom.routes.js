@@ -12,6 +12,7 @@ router.get('/', async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id;
     const roleName = req.user.role_id?.name;
+    const { group } = req.query;
 
     let query = { factory_id: factoryId };
     
@@ -19,6 +20,11 @@ router.get('/', async (req, res) => {
     if (roleName === 'Weaver') {
       const employeeId = req.user._id;
       query.assigned_weaver_id = employeeId;
+    }
+
+    // Filter by group if provided
+    if (group && group !== 'all') {
+      query.loom_group = group;
     }
 
     const looms = await Loom.find(query)
@@ -31,6 +37,22 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error('Get looms error:', error);
     res.status(500).json({ error: 'Failed to fetch looms' });
+  }
+});
+
+// Get all loom groups for a factory
+router.get('/groups/list', async (req, res) => {
+  try {
+    const factoryId = req.user.factory_id?._id;
+
+    const groups = await Loom.find({ factory_id: factoryId, loom_group: { $ne: null } })
+      .distinct('loom_group')
+      .sort();
+
+    res.json({ groups: groups || [] });
+  } catch (error) {
+    console.error('Get groups error:', error);
+    res.status(500).json({ error: 'Failed to fetch loom groups' });
   }
 });
 

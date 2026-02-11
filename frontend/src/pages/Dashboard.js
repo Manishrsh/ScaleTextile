@@ -4,9 +4,9 @@ import axios from 'axios';
 import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
   Package, Users, FileText, Gear, SignOut, Bell,
-  Target, AlertTriangle, Zap, AlertCircle
+  Target, Warning, AcornIcon
 } from '@phosphor-icons/react';
-import ReactEChartsCore from 'echarts-for-react';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart, BarChart, PieChart, GaugeChart } from 'echarts/charts';
 import {
@@ -29,6 +29,10 @@ import EmployeeManagementScreen from './EmployeeManagementScreen';
 import ShiftManagementScreen from './ShiftManagementScreen';
 import RolePermissionScreen from './RolePermissionScreen';
 import ColorSettingsScreen from './ColorSettingsScreen';
+import ProductionMonitoringReport from './reports/ProductionMonitoringReport';
+import WeaverEfficiencyReport from './reports/WeaverEfficiencyReport';
+import ShiftProductionReport from './reports/ShiftProductionReport';
+import MachinePerformanceReport from './reports/MachinePerformanceReport';
 
 echarts.use([
   LineChart,
@@ -132,7 +136,7 @@ function Dashboard({ user: initialUser }) {
     { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance'] },
     { name: 'Order/Beam/Warp', icon: Package, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'Transactions', icon: Users, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
-    { name: 'Reports', icon: FileText, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
+    { name: 'Reports', icon: FileText, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Monitoring Report', 'Weaver Efficiency Report', 'Shift Production Report', 'Machine Performance Report'] },
     { name: 'Settings', icon: Gear, roles: ['SaaS Owner', 'Factory Admin'], submenus: ['Shift Management', 'Group Configuration', 'Machine Master', 'Role Permissions', 'Color Settings'] }
   ];
 
@@ -168,7 +172,14 @@ function Dashboard({ user: initialUser }) {
       case 'Weaver Assignment':
         return <WeaverAssignmentScreen />;
       case 'Reports':
-        return <ReportsPage />;
+      case 'Production Monitoring Report':
+        return <ProductionMonitoringReport data={data} loading={loading} />;
+      case 'Weaver Efficiency Report':
+        return <WeaverEfficiencyReport data={data} loading={loading} />;
+      case 'Shift Production Report':
+        return <ShiftProductionReport data={data} loading={loading} />;
+      case 'Machine Performance Report':
+        return <MachinePerformanceReport data={data} loading={loading} />;
       case 'Settings':
         return <SettingsPage />;
       case 'Shift Management':
@@ -336,7 +347,7 @@ function DashboardOverview({ data, loading }) {
               </p>
             </div>
             <div className="p-3 bg-red-500 rounded-lg">
-              <AlertTriangle size={24} color="white" weight="bold" />
+              <Warning size={24} color="white" weight="bold" />
             </div>
           </div>
           <div className="bg-red-200 rounded-full px-3 py-1 inline-block">
@@ -355,7 +366,7 @@ function DashboardOverview({ data, loading }) {
               <p className="text-xs text-gray-500 mt-1">kWh</p>
             </div>
             <div className="p-3 bg-amber-500 rounded-lg">
-              <Zap size={24} color="white" weight="bold" />
+              <Lightning size={24} color="white" weight="bold" />
             </div>
           </div>
           <div className="bg-amber-200 rounded-full px-3 py-1 inline-block">
@@ -373,7 +384,7 @@ function DashboardOverview({ data, loading }) {
               </p>
             </div>
             <div className="p-3 bg-purple-500 rounded-lg">
-              <AlertCircle size={24} color="white" weight="bold" />
+              <AcornIcon size={24} color="white" weight="bold" />
             </div>
           </div>
           <div className="bg-purple-200 rounded-full px-3 py-1 inline-block">
@@ -416,7 +427,7 @@ function DashboardOverview({ data, loading }) {
         {/* Left: Line Chart */}
         <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
-            <Zap size={24} color="rgb(29, 78, 216)" weight="bold" />
+            <Lightning size={24} color="rgb(29, 78, 216)" weight="bold" />
             <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>kWh Trend (30 Days)</h3>
           </div>
           <ReactEChartsCore
@@ -510,7 +521,7 @@ function DashboardOverview({ data, loading }) {
       <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-6 border-b border-slate-200">
           <div className="flex items-center gap-2">
-            <AlertTriangle size={24} color="#ef4444" weight="bold" />
+            <Warning size={24} color="#ef4444" weight="bold" />
             <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Top 10 Long Stops</h3>
           </div>
         </div>
@@ -838,14 +849,38 @@ function LoomMonitoring({ data, loading }) {
     date: new Date().toISOString().split('T')[0],
     shift: 'all',
     search: '',
-    weaver: 'all'
+    weaver: 'all',
+    loomGroup: 'all'
   });
   const [selectedLoom, setSelectedLoom] = React.useState(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [loomTimeline, setLoomTimeline] = React.useState(null);
   const [autoRefresh, setAutoRefresh] = React.useState(true);
+  const [loomStats, setLoomStats] = React.useState({});
+  const [statsLoading, setStatsLoading] = React.useState(false);
+  const [loomGroups, setLoomGroups] = React.useState([]);
+  const [groupsLoading, setGroupsLoading] = React.useState(false);
 
   const looms = data.looms || [];
+
+  // Fetch loom groups on mount
+  React.useEffect(() => {
+    const fetchLoomGroups = async () => {
+      try {
+        setGroupsLoading(true);
+        const response = await axios.get(`${API_URL}/api/groups`, {
+          withCredentials: true
+        });
+        setLoomGroups(response.data.groups || []);
+      } catch (error) {
+        console.error('Failed to fetch loom groups:', error);
+      } finally {
+        setGroupsLoading(false);
+      }
+    };
+    
+    fetchLoomGroups();
+  }, []);
 
   // Auto refresh every 5 minutes
   React.useEffect(() => {
@@ -856,20 +891,138 @@ function LoomMonitoring({ data, loading }) {
     return () => clearInterval(interval);
   }, [autoRefresh]);
 
+  // Fetch detailed stats for looms
+  React.useEffect(() => {
+    const fetchLoomStats = async () => {
+      if (looms.length === 0) return;
+      setStatsLoading(true);
+      const stats = {};
+      
+      for (const loom of looms) {
+        try {
+          const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline`, { withCredentials: true });
+          const timeline = response.data.timeline || [];
+          stats[loom._id] = calculateLoomStats(timeline, loom);
+        } catch (error) {
+          console.error(`Failed to fetch stats for ${loom.loom_number}:`, error);
+          stats[loom._id] = getDefaultStats();
+        }
+      }
+      setLoomStats(stats);
+      setStatsLoading(false);
+    };
+
+    fetchLoomStats();
+  }, [looms]);
+
+  // Calculate comprehensive statistics from timeline
+  const calculateLoomStats = (timeline, loom) => {
+    const last24h = timeline.slice(-288) || []; // Last 24h
+    
+    if (last24h.length === 0) {
+      return getDefaultStats();
+    }
+
+    // Calculate run time
+    const runningLogs = last24h.filter(t => t.status === 'running');
+    const runTimeMinutes = runningLogs.length * 5; // Each log is 5 minutes
+    const runTimeHours = Math.floor(runTimeMinutes / 60);
+    const runTimeMin = runTimeMinutes % 60;
+
+    // Calculate pick rate (picks per minute)
+    const totalPicksInTimeline = last24h.reduce((sum, t) => sum + (t.picks || 0), 0);
+    const pickRate = runningLogs.length > 0 ? (totalPicksInTimeline / (runningLogs.length * 5)).toFixed(1) : 0;
+
+    // Calculate stops
+    let totalStops = 0;
+    let warpStops = 0;
+    let fillingStops = 0;
+    let otherStops = 0;
+    let currentStop = null;
+
+    last24h.forEach((log) => {
+      if (log.status === 'stopped' || log.stop_reason) {
+        if (!currentStop) {
+          currentStop = { reason: log.stop_reason };
+        }
+      } else if (currentStop) {
+        totalStops++;
+        if (currentStop.reason === 'warp_break') warpStops++;
+        else if (currentStop.reason === 'filling_break') fillingStops++;
+        else otherStops++;
+        currentStop = null;
+      }
+    });
+
+    // Fabric length (assume typical calculation: picks / picks_per_meter, e.g., 170 picks = 1 meter)
+    const fabricLength = (totalPicksInTimeline / 170).toFixed(1);
+
+    // Get shift from logs
+    const recentLog = last24h[last24h.length - 1];
+    const shift = recentLog?.shift || 'A';
+
+    // Calculate starts (transitions from stopped/waiting to running)
+    let starts = 0;
+    for (let i = 1; i < last24h.length; i++) {
+      const prevStatus = last24h[i - 1].status;
+      const currStatus = last24h[i].status;
+      if ((prevStatus === 'stopped' || prevStatus === 'waiting') && currStatus === 'running') {
+        starts++;
+      }
+    }
+
+    return {
+      pickRate: parseFloat(pickRate),
+      efficiency: loom.efficiency || 0,
+      runTime: { hours: runTimeHours, minutes: runTimeMin },
+      date: new Date().toISOString().split('T')[0],
+      shift,
+      totalPicks: loom.current_picks || 0,
+      fabricLength: parseFloat(fabricLength),
+      totalStops,
+      warpStops,
+      fillingStops,
+      otherStops,
+      starts,
+      rpm: loom.rpm || 0
+    };
+  };
+
+  const getDefaultStats = () => ({
+    pickRate: 0,
+    efficiency: 0,
+    runTime: { hours: 0, minutes: 0 },
+    date: new Date().toISOString().split('T')[0],
+    shift: 'A',
+    totalPicks: 0,
+    fabricLength: 0,
+    totalStops: 0,
+    warpStops: 0,
+    fillingStops: 0,
+    otherStops: 0,
+    starts: 0,
+    rpm: 0
+  });
+
   // Filter looms
   const filteredLooms = looms.filter(loom => {
     if (filters.search && !loom.loom_number.toLowerCase().includes(filters.search.toLowerCase())) return false;
     if (filters.weaver !== 'all' && loom.assigned_weaver_id?.name !== filters.weaver) return false;
+    if (filters.loomGroup !== 'all') {
+      const selectedGroup = loomGroups.find(g => g._id === filters.loomGroup);
+      if (!selectedGroup) return false;
+      if (!selectedGroup.looms?.some(l => l._id === loom._id)) return false;
+    }
     return true;
   });
 
   // Calculate KPIs
   const kpis = {
-    avgEfficiency: filteredLooms.length > 0 ? (filteredLooms.reduce((sum, l) => sum + l.efficiency, 0) / filteredLooms.length).toFixed(1) : 0,
+    avgEfficiency: filteredLooms.length > 0 ? (filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.efficiency || l.efficiency || 0), 0) / filteredLooms.length).toFixed(1) : 0,
     totalRunning: filteredLooms.filter(l => l.status === 'running').length,
-    totalPicks: filteredLooms.reduce((sum, l) => sum + (l.current_picks || 0), 0),
-    fabricLength: (filteredLooms.reduce((sum, l) => sum + (l.current_picks || 0), 0) / 100).toFixed(2),
-    totalStops: filteredLooms.filter(l => l.status === 'stopped').length,
+    totalPicks: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.totalPicks || l.current_picks || 0), 0),
+    fabricLength: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.fabricLength || 0), 0).toFixed(1),
+    totalStops: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.totalStops || 0), 0),
     online: filteredLooms.filter(l => l.status !== 'offline').length,
     offline: filteredLooms.filter(l => l.status === 'offline').length
   };
@@ -877,7 +1030,6 @@ function LoomMonitoring({ data, loading }) {
   const handleRowClick = async (loom) => {
     setSelectedLoom(loom);
     setDrawerOpen(true);
-    // Fetch timeline data
     try {
       const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline`, { withCredentials: true });
       setLoomTimeline(response.data.timeline);
@@ -887,16 +1039,32 @@ function LoomMonitoring({ data, loading }) {
   };
 
   const exportCSV = () => {
-    const headers = ['Loom', 'Status', 'RPM', 'Efficiency', 'Weaver', 'Picks'];
-    const rows = filteredLooms.map(l => [
-      l.loom_number,
-      l.status,
-      Math.round(l.rpm),
-      Math.round(l.efficiency) + '%',
-      l.assigned_weaver_id?.name || 'Unassigned',
-      l.current_picks
-    ]);
-    const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+    const headers = [
+      'Machine', 'Article', 'Pick (PPM)', 'Efficiency %', 'Run Time', 'Date', 'Shift',
+      'Total Picks', 'Fabric Length (m)', 'Total Stops', 'Warp Stops', 'Filling Stops',
+      'Other Stops', 'Starts', 'Speed (RPM)'
+    ];
+    const rows = filteredLooms.map(l => {
+      const stats = loomStats[l._id] || getDefaultStats();
+      return [
+        l.loom_number,
+        l.article_id?.article_code || 'N/A',
+        stats.pickRate,
+        stats.efficiency.toFixed(1),
+        `${stats.runTime.hours}h ${stats.runTime.minutes}m`,
+        stats.date,
+        stats.shift,
+        stats.totalPicks,
+        stats.fabricLength,
+        stats.totalStops,
+        stats.warpStops,
+        stats.fillingStops,
+        stats.otherStops,
+        stats.starts,
+        Math.round(stats.rpm)
+      ];
+    });
+    const csv = [headers, ...rows].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -909,13 +1077,13 @@ function LoomMonitoring({ data, loading }) {
     alert('PDF export - Integration with jsPDF library needed');
   };
 
-  if (loading) return <LoadingSpinner />;
+  if (loading || statsLoading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input
@@ -936,6 +1104,19 @@ function LoomMonitoring({ data, loading }) {
               <option value="A">Shift A</option>
               <option value="B">Shift B</option>
               <option value="C">Shift C</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Loom Group</label>
+            <select
+              value={filters.loomGroup}
+              onChange={(e) => setFilters({...filters, loomGroup: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+            >
+              <option value="all">All Groups</option>
+              {loomGroups.map(group => (
+                <option key={group._id} value={group._id}>{group.name}</option>
+              ))}
             </select>
           </div>
           <div>
@@ -1004,41 +1185,60 @@ function LoomMonitoring({ data, loading }) {
         </div>
       </div>
 
-      {/* Table */}
+      {/* Production Control Table */}
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-slate-50">
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 bg-slate-900 text-white">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Loom #</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">RPM</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Efficiency</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Weaver</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Last Stop Reason</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Picks</th>
+                <th className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap">Machine</th>
+                <th className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap">Article</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Pick (PPM)</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Efficiency %</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Run Time</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Date</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Shift</th>
+                <th className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">Total Picks</th>
+                <th className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">Fabric Length (m)</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Total Stops</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Warp Stops</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Filling Stops</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Other Stops</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Starts</th>
+                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Speed (RPM)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredLooms.map(loom => {
-                const effClass = loom.efficiency > 85 ? 'bg-green-50' : loom.efficiency > 70 ? 'bg-yellow-50' : 'bg-red-50';
+                const stats = loomStats[loom._id] || getDefaultStats();
+                const effColor = stats.efficiency > 95 ? 'bg-green-100' : stats.efficiency >= 90 ? 'bg-orange-100' : 'bg-red-100';
+                const stopsColor = stats.totalStops <= 2 ? 'bg-green-100' : stats.totalStops <= 5 ? 'bg-orange-100' : 'bg-red-100';
+                
                 return (
                   <tr
                     key={loom._id}
                     onClick={() => handleRowClick(loom)}
-                    className={`cursor-pointer hover:bg-blue-50 ${effClass}`}
+                    className="hover:bg-blue-50 cursor-pointer transition-colors"
                   >
-                    <td className="px-4 py-3 font-mono font-bold">{loom.loom_number}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded text-xs ${getStatusBadge(loom.status)}`}>
-                        {loom.status.toUpperCase()}
-                      </span>
+                    <td className="px-3 py-2 font-mono font-bold text-sm">{loom.loom_number}</td>
+                    <td className="px-3 py-2 text-sm">{loom.article_id?.article_code || 'N/A'}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm font-bold">{stats.pickRate}</td>
+                    <td className={`px-3 py-2 text-center font-mono font-bold text-sm ${effColor}`}>
+                      {stats.efficiency.toFixed(1)}%
                     </td>
-                    <td className="px-4 py-3 font-mono">{Math.round(loom.rpm)}</td>
-                    <td className="px-4 py-3 font-mono font-bold">{Math.round(loom.efficiency)}%</td>
-                    <td className="px-4 py-3 text-sm">{loom.assigned_weaver_id?.name || 'Unassigned'}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600">N/A</td>
-                    <td className="px-4 py-3 font-mono">{loom.current_picks?.toLocaleString() || 0}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.runTime.hours}h {String(stats.runTime.minutes).padStart(2, '0')}m</td>
+                    <td className="px-3 py-2 text-center text-sm">{stats.date}</td>
+                    <td className="px-3 py-2 text-center font-bold text-sm">{stats.shift}</td>
+                    <td className="px-3 py-2 text-right font-mono text-sm">{stats.totalPicks.toLocaleString()}</td>
+                    <td className="px-3 py-2 text-right font-mono text-sm">{stats.fabricLength} m</td>
+                    <td className={`px-3 py-2 text-center font-mono font-bold text-sm ${stopsColor}`}>
+                      {stats.totalStops}
+                    </td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.warpStops}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.fillingStops}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.otherStops}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.starts}</td>
+                    <td className="px-3 py-2 text-center font-mono text-sm">{Math.round(stats.rpm)}</td>
                   </tr>
                 );
               })}
