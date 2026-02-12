@@ -35,6 +35,38 @@ router.post('/employees', checkRole(['SaaS Owner', 'Factory Admin']), async (req
   }
 });
 
+// Update employee
+router.put('/employees/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+  try {
+    const employee = await Employee.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true }
+    );
+    if (!employee) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+    res.json({ employee });
+  } catch (error) {
+    console.error('Update employee error:', error);
+    res.status(500).json({ error: 'Failed to update employee' });
+  }
+});
+
+// Delete employee
+router.delete('/employees/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+  try {
+    const employee = await Employee.findByIdAndDelete(req.params.id);
+    if (!employee) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+    res.json({ message: 'Employee deleted successfully' });
+  } catch (error) {
+    console.error('Delete employee error:', error);
+    res.status(500).json({ error: 'Failed to delete employee' });
+  }
+});
+
 // Get daily weaver efficiency for a week
 // Query: GET /api/transactions/weaver-daily-efficiency?weaver_id=xxx&startDate=2026-02-10&endDate=2026-02-16
 router.get('/weaver-daily-efficiency', async (req, res) => {

@@ -29,6 +29,18 @@ router.get('/', async (req, res) => {
           long_stop_minutes: 30,
           efficiency_target: 85
         },
+        color_coding: {
+          efficiency: {
+            green: { min: 95, max: 100 },
+            orange: { min: 90, max: 94 },
+            red: { min: 0, max: 89 }
+          },
+          stops: {
+            green: { min: 0, max: 14 },
+            orange: { min: 15, max: 20 },
+            red: { min: 21, max: 999 }
+          }
+        },
         whatsapp: {
           enabled: false,
           phone_numbers: []

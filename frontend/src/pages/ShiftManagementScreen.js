@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { Trash } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -7,6 +8,7 @@ function ShiftManagementScreen() {
   const [shifts, setShifts] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [editingShift, setEditingShift] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     start_time: '',
@@ -20,26 +22,69 @@ function ShiftManagementScreen() {
 
   const fetchShifts = async () => {
     try {
+      setLoading(true);
       const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
       const settings = response.data.settings;
       if (settings?.shift_timings) {
-        const shiftsArray = [
-          { id: 'A', name: 'Shift A', start_time: settings.shift_timings.shift_a?.start || '06:00', end_time: settings.shift_timings.shift_a?.end || '14:00', notes: 'Morning shift' },
-          { id: 'B', name: 'Shift B', start_time: settings.shift_timings.shift_b?.start || '14:00', end_time: settings.shift_timings.shift_b?.end || '22:00', notes: 'Evening shift' },
-          { id: 'C', name: 'Shift C', start_time: settings.shift_timings.shift_c?.start || '22:00', end_time: settings.shift_timings.shift_c?.end || '06:00', notes: 'Night shift' }
-        ];
+        const shiftsArray = Object.entries(settings.shift_timings).map(([key, value]) => ({
+          id: key,
+          name: value.name || key.replace(/_/g, ' ').toUpperCase(),
+          start_time: value.start,
+          end_time: value.end,
+          notes: value.notes || ''
+        }));
         setShifts(shiftsArray);
       }
     } catch (error) {
       console.error('Failed to fetch shifts:', error);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleSubmit = (e) => {
+  const saveShifts = async (updatedShifts) => {
+    try {
+      setLoading(true);
+      const shift_timings = {};
+      updatedShifts.forEach(shift => {
+        shift_timings[shift.id] = {
+          name: shift.name,
+          start: shift.start_time,
+          end: shift.end_time,
+          notes: shift.notes
+        };
+      });
+      
+      await axios.put(`${API_URL}/api/settings`, { shift_timings }, { withCredentials: true });
+    } catch (error) {
+      console.error('Failed to save shifts:', error);
+      alert('Failed to save shifts to backend');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    alert('Shift saved! Backend integration needed.');
+    let updatedShifts;
+    if (editingShift) {
+      updatedShifts = shifts.map(s => s.id === editingShift.id ? { ...formData, id: editingShift.id } : s);
+    } else {
+      const newId = `shift_${Date.now()}`;
+      updatedShifts = [...shifts, { ...formData, id: newId }];
+    }
+    setShifts(updatedShifts);
+    await saveShifts(updatedShifts);
     setShowForm(false);
     setEditingShift(null);
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm('Are you sure you want to delete this shift?')) {
+      const updatedShifts = shifts.filter(s => s.id !== id);
+      setShifts(updatedShifts);
+      await saveShifts(updatedShifts);
+    }
   };
 
   const handleEdit = (shift) => {
@@ -60,6 +105,8 @@ function ShiftManagementScreen() {
           Add Shift
         </button>
       </div>
+
+      {loading && <div className="text-center text-blue-600">Processing...</div>}
 
       {showForm && (
         <div className="bg-white rounded-lg border border-slate-200 p-6">
@@ -132,7 +179,12 @@ function ShiftManagementScreen() {
                 <td className="px-4 py-3 font-mono">{shift.end_time}</td>
                 <td className="px-4 py-3 text-sm">{shift.notes}</td>
                 <td className="px-4 py-3">
-                  <button onClick={() => handleEdit(shift)} className="text-blue-600 hover:text-blue-800 text-sm">Edit</button>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleEdit(shift)} className="text-blue-600 hover:text-blue-800 text-sm">Edit</button>
+                    <button onClick={() => handleDelete(shift.id)} className="text-red-600 hover:text-red-800 text-sm">
+                      <Trash size={16} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

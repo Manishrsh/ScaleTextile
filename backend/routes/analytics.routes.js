@@ -3,6 +3,7 @@ const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
 const Order = require('../models/Order.model');
 const LoomLog = require('../models/LoomLog.model');
+const Loom = require('../models/Loom.model');
 const PowerLog = require('../models/PowerLog.model');
 const LongStop = require('../models/LongStop.model');
 const Employee = require('../models/Employee.model');
@@ -184,6 +185,206 @@ router.get('/long-stops', async (req, res) => {
   } catch (error) {
     console.error('Long stops analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch long stops analytics' });
+  }
+});
+
+// GET /api/analytics/weaver-performance
+router.get('/weaver-performance', async (req, res) => {
+  try {
+    const { date, shift, weaverId } = req.query;
+
+    if (!date || !shift || !weaverId) {
+      return res.status(400).json({ error: 'Missing required parameters' });
+    }
+
+    // 1. Determine Shift Start and End Times
+    const shiftStart = new Date(date);
+    let startHour = 6; // Default Shift A (06:00)
+
+    if (shift === 'B') startHour = 14; // Shift B (14:00)
+    if (shift === 'C') startHour = 22; // Shift C (22:00)
+
+    shiftStart.setHours(startHour, 0, 0, 0);
+    
+    const shiftEnd = new Date(shiftStart);
+    shiftEnd.setHours(shiftStart.getHours() + 8);
+
+    // 2. Find Looms currently assigned to this Weaver
+    const looms = await Loom.find({ assigned_weaver_id: weaverId }).select('_id');
+    const loomIds = looms.map(l => l._id);
+
+    if (loomIds.length === 0) {
+      return res.json({ data: generateEmptyIntervals(shiftStart) });
+    }
+
+    // 3. Aggregate LoomLogs
+    const aggregation = [
+      {
+        $match: {
+          loom_id: { $in: loomIds },
+          timestamp: { $gte: shiftStart, $lt: shiftEnd }
+        }
+      },
+      {
+        $addFields: {
+          // Calculate hours elapsed since shift start
+          hoursSinceStart: {
+            $floor: {
+              $divide: [{ $subtract: ["$timestamp", shiftStart] }, 1000 * 60 * 60]
+            }
+          }
+        }
+      },
+      {
+        $addFields: {
+          // Bucket into 2-hour intervals (0, 1, 2, 3)
+          intervalIndex: { $floor: { $divide: ["$hoursSinceStart", 2] } }
+        }
+      },
+      {
+        $group: {
+          _id: "$intervalIndex",
+          avgEfficiency: { $avg: "$efficiency" },
+          totalProduction: { $sum: "$picks" },
+          totalStops: { 
+            $sum: { 
+              $cond: [{ $eq: ["$status", "stopped"] }, 1, 0] 
+            } 
+          }
+        }
+      },
+      { $sort: { _id: 1 } }
+    ];
+
+    const results = await LoomLog.aggregate(aggregation);
+
+    // 4. Format Response
+    const responseData = generateEmptyIntervals(shiftStart).map((interval, index) => {
+      const match = results.find(r => r._id === index);
+      if (match) {
+        return {
+          ...interval,
+          efficiency: Math.round(match.avgEfficiency || 0),
+          production: match.totalProduction || 0,
+          stops: match.totalStops || 0
+        };
+      }
+      return interval;
+    });
+
+    res.json({ data: responseData });
+
+  } catch (error) {
+    console.error('Weaver analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch weaver analytics' });
+  }
+});
+
+function generateEmptyIntervals(shiftStart) {
+  const intervals = [];
+  for (let i = 0; i < 4; i++) {
+    const start = new Date(shiftStart);
+    start.setHours(shiftStart.getHours() + (i * 2));
+    const end = new Date(start);
+    end.setHours(start.getHours() + 2);
+
+    const startStr = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    const endStr = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    
+    intervals.push({
+      interval: `${startStr}-${endStr}`,
+      efficiency: 0,
+      production: 0,
+      stops: 0
+    });
+  }
+  return intervals;
+}
+
+// GET /api/analytics/group-performance
+router.get('/group-performance', async (req, res) => {
+  try {
+    const { date, shift, group } = req.query;
+    const factoryId = req.user.factory_id?._id;
+
+    // Date filter
+    const queryDate = date ? new Date(date) : new Date();
+    const startOfDay = new Date(queryDate);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(queryDate);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const matchStage = {
+      factory_id: factoryId,
+      timestamp: { $gte: startOfDay, $lte: endOfDay }
+    };
+
+    if (shift && shift !== 'all') {
+      matchStage.shift = shift;
+    }
+
+    // 1. Aggregate Loom Logs
+    const loomStats = await LoomLog.aggregate([
+      { $match: matchStage },
+      {
+        $group: {
+          _id: '$loom_id',
+          avgEfficiency: { $avg: '$efficiency' },
+          totalStops: { 
+            $sum: { $cond: [{ $eq: ['$status', 'stopped'] }, 1, 0] }
+          },
+          totalPicks: { $sum: '$picks' }
+        }
+      }
+    ]);
+
+    // 2. Get Looms details
+    const looms = await Loom.find({ factory_id: factoryId })
+      .populate('assigned_weaver_id', 'name');
+
+    // 3. Merge Data
+    const machineData = [];
+    const groupMap = {};
+
+    looms.forEach(loom => {
+      // Filter by group if provided
+      if (group && group !== 'all' && loom.loom_group !== group) return;
+      if (!loom.loom_group) return; // Skip looms without group
+
+      const stats = loomStats.find(s => s._id.equals(loom._id)) || { avgEfficiency: 0, totalStops: 0, totalPicks: 0 };
+      const fabricLength = Math.round(stats.totalPicks / 170); // Approx 170 picks = 1m
+
+      const mData = {
+        group: loom.loom_group,
+        machine: loom.loom_number,
+        weaver: loom.assigned_weaver_id?.name || 'Unassigned',
+        efficiency: Math.round(stats.avgEfficiency || 0),
+        stops: stats.totalStops,
+        fabric: fabricLength
+      };
+
+      machineData.push(mData);
+
+      if (!groupMap[loom.loom_group]) {
+        groupMap[loom.loom_group] = { name: loom.loom_group, totalEfficiency: 0, count: 0, totalStops: 0, fabricLength: 0 };
+      }
+      groupMap[loom.loom_group].totalEfficiency += mData.efficiency;
+      groupMap[loom.loom_group].count += 1;
+      groupMap[loom.loom_group].totalStops += mData.stops;
+      groupMap[loom.loom_group].fabricLength += mData.fabric;
+    });
+
+    const groupData = Object.values(groupMap).map(g => ({
+      name: g.name,
+      avgEfficiency: g.count > 0 ? Math.round(g.totalEfficiency / g.count) : 0,
+      totalStops: g.totalStops,
+      fabricLength: g.fabricLength
+    }));
+
+    res.json({ groups: groupData, machines: machineData });
+  } catch (error) {
+    console.error('Group performance error:', error);
+    res.status(500).json({ error: 'Failed to fetch group performance' });
   }
 });
 

@@ -54,26 +54,48 @@ function MachineMasterScreen() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    alert('Save functionality - Backend integration needed');
-    setShowForm(false);
-    setEditingMachine(null);
+    try {
+      setLoading(true);
+      if (editingMachine) {
+        await axios.put(`${API_URL}/api/looms/${editingMachine._id}`, formData, { withCredentials: true });
+      } else {
+        await axios.post(`${API_URL}/api/looms`, formData, { withCredentials: true });
+      }
+      await fetchMachines();
+      setShowForm(false);
+      setEditingMachine(null);
+    } catch (error) {
+      console.error('Failed to save machine:', error);
+      alert('Failed to save machine: ' + (error.response?.data?.error || error.message));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleEdit = (machine) => {
     setEditingMachine(machine);
     setFormData({
       loom_number: machine.loom_number,
-      type: 'Automatic',
-      location: 'Main Floor',
+      type: machine.type || 'Automatic',
+      location: machine.location || '',
       status: machine.status,
       loom_group: machine.loom_group || ''
     });
     setShowForm(true);
   };
 
-  const handleDelete = (machine) => {
+  const handleDelete = async (machine) => {
     if (window.confirm(`Delete ${machine.loom_number}?`)) {
-      alert('Delete functionality - Backend integration needed');
+      try {
+        setLoading(true);
+        await axios.delete(`${API_URL}/api/looms/${machine._id}`, { withCredentials: true });
+        await fetchMachines();
+      } catch (error) {
+        console.error('Failed to delete machine:', error);
+        alert('Failed to delete machine');
+      } finally {
+        setLoading(false);
+      }
     }
   };
 

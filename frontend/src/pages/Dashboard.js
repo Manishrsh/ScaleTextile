@@ -22,6 +22,7 @@ import ReportsPage from './ReportsPage';
 import SettingsPage from './SettingsPage';
 import LongStopScreen from './LongStopScreen';
 import GroupPerformanceScreen from './GroupPerformanceScreen';
+import LongStopMonitoring from './LongStopScreen';
 import GroupConfigScreen from './GroupConfigScreen';
 import MachineMasterScreen from './MachineMasterScreen';
 import WeaverAssignmentScreen from './WeaverAssignmentScreen';
@@ -131,9 +132,10 @@ function Dashboard({ user: initialUser }) {
     { name: 'Dashboard', icon: House, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor', 'Weaver'] },
     { name: 'Loom Monitoring', icon: Factory, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor', 'Weaver'] },
     { name: 'Power Monitoring', icon: Lightning, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
+    { name: 'Long Stop Monitoring', icon: Warning, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'H-Plant Monitoring', icon: Drop, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'Compressor Monitoring', icon: Wind, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance'] },
+    { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance', 'Weaver Analytics'] },
     { name: 'Order/Beam/Warp', icon: Package, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
     { name: 'Transactions', icon: Users, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
     { name: 'Reports', icon: FileText, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Monitoring Report', 'Weaver Efficiency Report', 'Shift Production Report', 'Machine Performance Report'] },
@@ -151,6 +153,8 @@ function Dashboard({ user: initialUser }) {
         return <LoomMonitoring data={data} loading={loading} />;
       case 'Power Monitoring':
         return <PowerMonitoring data={data} loading={loading} />;
+      case 'Long Stop Monitoring':
+        return <LongStopMonitoring />;
       case 'H-Plant Monitoring':
         return <HPlantMonitoring data={data} loading={loading} />;
       case 'Compressor Monitoring':
@@ -162,6 +166,8 @@ function Dashboard({ user: initialUser }) {
         return <LongStopScreen />;
       case 'Group Performance':
         return <GroupPerformanceScreen />;
+      case 'Weaver Analytics':
+        return <WeaverAnalytics />;
       case 'Order/Beam/Warp':
         return <OrdersPage />;
       case 'Transactions':
@@ -852,6 +858,7 @@ function LoomMonitoring({ data, loading }) {
     weaver: 'all',
     loomGroup: 'all'
   });
+  const [appliedFilters, setAppliedFilters] = React.useState(filters);
   const [selectedLoom, setSelectedLoom] = React.useState(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [loomTimeline, setLoomTimeline] = React.useState(null);
@@ -860,6 +867,57 @@ function LoomMonitoring({ data, loading }) {
   const [statsLoading, setStatsLoading] = React.useState(false);
   const [loomGroups, setLoomGroups] = React.useState([]);
   const [groupsLoading, setGroupsLoading] = React.useState(false);
+  const [sortConfig, setSortConfig] = React.useState({ key: 'loom_number', direction: 'asc' });
+  const [shiftSettings, setShiftSettings] = React.useState(null);
+
+  React.useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
+        setShiftSettings(response.data.settings?.shift_timings);
+      } catch (error) {
+        console.error('Failed to fetch settings:', error);
+      }
+    };
+    fetchSettings();
+  }, []);
+
+  const getShiftFromTime = React.useCallback((dateInput) => {
+    if (!shiftSettings) return 'A';
+    const date = new Date(dateInput);
+    const currentMins = date.getHours() * 60 + date.getMinutes();
+
+    for (const [key, timing] of Object.entries(shiftSettings)) {
+      const [sH, sM] = timing.start.split(':').map(Number);
+      const [eH, eM] = timing.end.split(':').map(Number);
+      const start = sH * 60 + sM;
+      const end = eH * 60 + eM;
+
+      if (start < end) {
+        if (currentMins >= start && currentMins < end) return key.replace('shift_', '').toUpperCase();
+      } else {
+        if (currentMins >= start || currentMins < end) return key.replace('shift_', '').toUpperCase();
+      }
+    }
+    return 'A';
+  }, [shiftSettings]);
+
+  const handleApplyFilters = () => {
+    setAppliedFilters(filters);
+  };
+
+  const requestSort = (key) => {
+    let direction = 'asc';
+    if (sortConfig.key === key && sortConfig.direction === 'asc') {
+      direction = 'desc';
+    }
+    setSortConfig({ key, direction });
+  };
+
+  const getSortIcon = (key) => {
+    if (sortConfig.key !== key) return <span className="text-gray-500 opacity-30 ml-1">↕</span>;
+    return sortConfig.direction === 'asc' ? <span className="text-white ml-1">↑</span> : <span className="text-white ml-1">↓</span>;
+  };
 
   const looms = data.looms || [];
 
@@ -900,12 +958,12 @@ function LoomMonitoring({ data, loading }) {
       
       for (const loom of looms) {
         try {
-          const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline`, { withCredentials: true });
+          const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline?date=${appliedFilters.date}`, { withCredentials: true });
           const timeline = response.data.timeline || [];
           stats[loom._id] = calculateLoomStats(timeline, loom);
         } catch (error) {
           console.error(`Failed to fetch stats for ${loom.loom_number}:`, error);
-          stats[loom._id] = getDefaultStats();
+          stats[loom._id] = getDefaultStats(appliedFilters.date);
         }
       }
       setLoomStats(stats);
@@ -913,14 +971,14 @@ function LoomMonitoring({ data, loading }) {
     };
 
     fetchLoomStats();
-  }, [looms]);
+  }, [looms, appliedFilters, shiftSettings, getShiftFromTime]);
 
   // Calculate comprehensive statistics from timeline
   const calculateLoomStats = (timeline, loom) => {
     const last24h = timeline.slice(-288) || []; // Last 24h
     
     if (last24h.length === 0) {
-      return getDefaultStats();
+      return getDefaultStats(appliedFilters.date);
     }
 
     // Calculate run time
@@ -959,7 +1017,7 @@ function LoomMonitoring({ data, loading }) {
 
     // Get shift from logs
     const recentLog = last24h[last24h.length - 1];
-    const shift = recentLog?.shift || 'A';
+    const shift = recentLog ? getShiftFromTime(recentLog.timestamp) : getShiftFromTime(new Date());
 
     // Calculate starts (transitions from stopped/waiting to running)
     let starts = 0;
@@ -975,7 +1033,7 @@ function LoomMonitoring({ data, loading }) {
       pickRate: parseFloat(pickRate),
       efficiency: loom.efficiency || 0,
       runTime: { hours: runTimeHours, minutes: runTimeMin },
-      date: new Date().toISOString().split('T')[0],
+      date: appliedFilters.date,
       shift,
       totalPicks: loom.current_picks || 0,
       fabricLength: parseFloat(fabricLength),
@@ -988,12 +1046,12 @@ function LoomMonitoring({ data, loading }) {
     };
   };
 
-  const getDefaultStats = () => ({
+  const getDefaultStats = (date) => ({
     pickRate: 0,
     efficiency: 0,
     runTime: { hours: 0, minutes: 0 },
-    date: new Date().toISOString().split('T')[0],
-    shift: 'A',
+    date: date || new Date().toISOString().split('T')[0],
+    shift: getShiftFromTime(new Date()),
     totalPicks: 0,
     fabricLength: 0,
     totalStops: 0,
@@ -1006,15 +1064,100 @@ function LoomMonitoring({ data, loading }) {
 
   // Filter looms
   const filteredLooms = looms.filter(loom => {
-    if (filters.search && !loom.loom_number.toLowerCase().includes(filters.search.toLowerCase())) return false;
-    if (filters.weaver !== 'all' && loom.assigned_weaver_id?.name !== filters.weaver) return false;
-    if (filters.loomGroup !== 'all') {
-      const selectedGroup = loomGroups.find(g => g._id === filters.loomGroup);
+    if (appliedFilters.search && !loom.loom_number.toLowerCase().includes(appliedFilters.search.toLowerCase())) return false;
+    if (appliedFilters.weaver !== 'all' && loom.assigned_weaver_id?.name !== appliedFilters.weaver) return false;
+    if (appliedFilters.loomGroup !== 'all') {
+      const selectedGroup = loomGroups.find(g => g._id === appliedFilters.loomGroup);
       if (!selectedGroup) return false;
       if (!selectedGroup.looms?.some(l => l._id === loom._id)) return false;
     }
+    if (appliedFilters.shift !== 'all') {
+      const stats = loomStats[loom._id];
+      if (!stats || stats.shift !== appliedFilters.shift) {
+        return false;
+      }
+    }
     return true;
   });
+
+  // Sort looms
+  if (sortConfig.key) {
+    filteredLooms.sort((a, b) => {
+      const statsA = loomStats[a._id] || getDefaultStats();
+      const statsB = loomStats[b._id] || getDefaultStats();
+      
+      let aValue, bValue;
+
+      switch (sortConfig.key) {
+        case 'loom_number':
+          return sortConfig.direction === 'asc' 
+            ? a.loom_number.localeCompare(b.loom_number, undefined, { numeric: true })
+            : b.loom_number.localeCompare(a.loom_number, undefined, { numeric: true });
+        case 'article':
+          aValue = a.article_id?.article_code || '';
+          bValue = b.article_id?.article_code || '';
+          return sortConfig.direction === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
+        case 'pickRate':
+          aValue = statsA.pickRate;
+          bValue = statsB.pickRate;
+          break;
+        case 'efficiency':
+          aValue = statsA.efficiency;
+          bValue = statsB.efficiency;
+          break;
+        case 'runTime':
+          aValue = (statsA.runTime.hours * 60) + statsA.runTime.minutes;
+          bValue = (statsB.runTime.hours * 60) + statsB.runTime.minutes;
+          break;
+        case 'date':
+          aValue = statsA.date;
+          bValue = statsB.date;
+          return sortConfig.direction === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
+        case 'shift':
+          aValue = statsA.shift;
+          bValue = statsB.shift;
+          return sortConfig.direction === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
+        case 'totalPicks':
+          aValue = statsA.totalPicks;
+          bValue = statsB.totalPicks;
+          break;
+        case 'fabricLength':
+          aValue = statsA.fabricLength;
+          bValue = statsB.fabricLength;
+          break;
+        case 'totalStops':
+          aValue = statsA.totalStops;
+          bValue = statsB.totalStops;
+          break;
+        case 'warpStops':
+          aValue = statsA.warpStops;
+          bValue = statsB.warpStops;
+          break;
+        case 'fillingStops':
+          aValue = statsA.fillingStops;
+          bValue = statsB.fillingStops;
+          break;
+        case 'otherStops':
+          aValue = statsA.otherStops;
+          bValue = statsB.otherStops;
+          break;
+        case 'starts':
+          aValue = statsA.starts;
+          bValue = statsB.starts;
+          break;
+        case 'rpm':
+          aValue = statsA.rpm;
+          bValue = statsB.rpm;
+          break;
+        default:
+          return 0;
+      }
+
+      if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
+      if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }
 
   // Calculate KPIs
   const kpis = {
@@ -1083,7 +1226,7 @@ function LoomMonitoring({ data, loading }) {
     <div className="space-y-6">
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input
@@ -1101,9 +1244,18 @@ function LoomMonitoring({ data, loading }) {
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
             >
               <option value="all">All Shifts</option>
-              <option value="A">Shift A</option>
-              <option value="B">Shift B</option>
-              <option value="C">Shift C</option>
+              {shiftSettings ? (
+                Object.entries(shiftSettings).map(([key, val]) => {
+                  const id = key.replace('shift_', '').toUpperCase();
+                  return <option key={key} value={id}>{val.name || `Shift ${id}`}</option>;
+                })
+              ) : (
+                <>
+                  <option value="A">Shift A</option>
+                  <option value="B">Shift B</option>
+                  <option value="C">Shift C</option>
+                </>
+              )}
             </select>
           </div>
           <div>
@@ -1141,6 +1293,15 @@ function LoomMonitoring({ data, loading }) {
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
+          </div>
+          <div>
+            <button
+              onClick={handleApplyFilters}
+              className="w-full px-3 py-2 text-white rounded-md text-sm font-medium"
+              style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+            >
+              Apply
+            </button>
           </div>
         </div>
       </div>
@@ -1191,21 +1352,21 @@ function LoomMonitoring({ data, loading }) {
           <table className="w-full border-collapse">
             <thead className="sticky top-0 bg-slate-900 text-white">
               <tr>
-                <th className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap">Machine</th>
-                <th className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap">Article</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Pick (PPM)</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Efficiency %</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Run Time</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Date</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Shift</th>
-                <th className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">Total Picks</th>
-                <th className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">Fabric Length (m)</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Total Stops</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Warp Stops</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Filling Stops</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Other Stops</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Starts</th>
-                <th className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap">Speed (RPM)</th>
+                <th onClick={() => requestSort('loom_number')} className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Machine {getSortIcon('loom_number')}</th>
+                <th onClick={() => requestSort('article')} className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Article {getSortIcon('article')}</th>
+                <th onClick={() => requestSort('pickRate')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Pick (PPM) {getSortIcon('pickRate')}</th>
+                <th onClick={() => requestSort('efficiency')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Efficiency % {getSortIcon('efficiency')}</th>
+                <th onClick={() => requestSort('runTime')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Run Time {getSortIcon('runTime')}</th>
+                <th onClick={() => requestSort('date')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Date {getSortIcon('date')}</th>
+                <th onClick={() => requestSort('shift')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Shift {getSortIcon('shift')}</th>
+                <th onClick={() => requestSort('totalPicks')} className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Picks {getSortIcon('totalPicks')}</th>
+                <th onClick={() => requestSort('fabricLength')} className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Fabric Length (m) {getSortIcon('fabricLength')}</th>
+                <th onClick={() => requestSort('totalStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Stops {getSortIcon('totalStops')}</th>
+                <th onClick={() => requestSort('warpStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Warp Stops {getSortIcon('warpStops')}</th>
+                <th onClick={() => requestSort('fillingStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Filling Stops {getSortIcon('fillingStops')}</th>
+                <th onClick={() => requestSort('otherStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Other Stops {getSortIcon('otherStops')}</th>
+                <th onClick={() => requestSort('starts')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Starts {getSortIcon('starts')}</th>
+                <th onClick={() => requestSort('rpm')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Speed (RPM) {getSortIcon('rpm')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -1663,6 +1824,117 @@ function getSeverityColor(severity) {
     low: 'border-blue-500 bg-blue-50'
   };
   return colors[severity] || 'border-blue-500 bg-blue-50';
+}
+
+function WeaverAnalytics() {
+  const [filters, setFilters] = React.useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'A',
+    weaverId: ''
+  });
+  const [weavers, setWeavers] = React.useState([]);
+  const [data, setData] = React.useState([]);
+  const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    const fetchWeavers = async () => {
+      try {
+        const response = await axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true });
+        const weaverList = (response.data.employees || []).filter(e => e.type === 'weaver');
+        setWeavers(weaverList);
+        if (weaverList.length > 0) {
+          setFilters(prev => ({ ...prev, weaverId: weaverList[0]._id }));
+        }
+      } catch (error) {
+        console.error('Failed to fetch weavers:', error);
+      }
+    };
+    fetchWeavers();
+  }, []);
+
+  React.useEffect(() => {
+    if (!filters.weaverId) return;
+    
+    const fetchAnalytics = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get(`${API_URL}/api/analytics/weaver-performance`, {
+          params: { date: filters.date, shift: filters.shift, weaverId: filters.weaverId },
+          withCredentials: true
+        });
+        setData(response.data.data || []);
+      } catch (error) {
+        console.error('Failed to fetch weaver analytics:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAnalytics();
+  }, [filters]);
+
+  const selectedWeaver = weavers.find(w => w._id === filters.weaverId);
+
+  const chartOption = {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['Efficiency (%)', 'Production (Picks)'] },
+    xAxis: { type: 'category', data: data.map(d => d.interval) },
+    yAxis: [
+      { type: 'value', name: 'Efficiency', max: 100 },
+      { type: 'value', name: 'Production' }
+    ],
+    series: [
+      { name: 'Efficiency (%)', type: 'line', data: data.map(d => d.efficiency), itemStyle: { color: '#10b981' } },
+      { name: 'Production (Picks)', type: 'bar', yAxisIndex: 1, data: data.map(d => d.production), itemStyle: { color: 'rgb(29, 78, 216)' } }
+    ]
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white rounded-lg border border-slate-200 p-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <input type="date" value={filters.date} onChange={(e) => setFilters({...filters, date: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Shift</label>
+            <select value={filters.shift} onChange={(e) => setFilters({...filters, shift: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+              <option value="A">Shift A</option>
+              <option value="B">Shift B</option>
+              <option value="C">Shift C</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Weaver</label>
+            <select value={filters.weaverId} onChange={(e) => setFilters({...filters, weaverId: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+              {weavers.map(w => <option key={w._id} value={w._id}>{w.name}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {selectedWeaver && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">{selectedWeaver.name.charAt(0)}</div>
+          <div><p className="text-sm text-blue-600 font-medium">Assigned Weaver</p><h3 className="text-xl font-bold text-gray-900">{selectedWeaver.name}</h3></div>
+          <div className="ml-auto text-right"><p className="text-xs text-gray-500">Employee ID</p><p className="font-mono font-bold">{selectedWeaver.employee_id}</p></div>
+        </div>
+      )}
+
+      {loading ? <div className="flex justify-center p-12"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div> : (
+        <>
+          <div className="bg-white rounded-lg border border-slate-200 p-6">
+            <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>2-Hour Interval Performance</h3>
+            <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 350 }} />
+          </div>
+          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+            <table className="w-full"><thead className="bg-slate-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Interval</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Production (Picks)</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stops</th></tr></thead><tbody className="divide-y divide-slate-200">{data.map((row, idx) => (<tr key={idx} className="hover:bg-slate-50"><td className="px-6 py-4 font-mono font-medium">{row.interval}</td><td className="px-6 py-4"><span className={`px-2 py-1 rounded text-xs font-bold ${row.efficiency >= 90 ? 'bg-green-100 text-green-800' : row.efficiency >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}`}>{row.efficiency}%</span></td><td className="px-6 py-4 font-mono">{row.production.toLocaleString()}</td><td className="px-6 py-4 font-mono">{row.stops}</td></tr>))}</tbody></table>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 export default Dashboard;

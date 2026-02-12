@@ -7,6 +7,7 @@ function EmployeeManagementScreen() {
   const [employees, setEmployees] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     employee_id: '',
@@ -36,11 +37,39 @@ function EmployeeManagementScreen() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    alert('Employee saved! Backend integration needed.');
-    setShowForm(false);
-    setEditingEmployee(null);
+    try {
+      setLoading(true);
+      if (editingEmployee) {
+        await axios.put(`${API_URL}/api/transactions/employees/${editingEmployee._id}`, formData, { withCredentials: true });
+      } else {
+        await axios.post(`${API_URL}/api/transactions/employees`, formData, { withCredentials: true });
+      }
+      await fetchEmployees();
+      setShowForm(false);
+      setEditingEmployee(null);
+      setFormData({
+        name: '',
+        employee_id: '',
+        type: 'weaver',
+        phone: '',
+        email: '',
+        address: '',
+        dob: '',
+        gender: 'male',
+        bank_name: '',
+        account_number: '',
+        ifsc: '',
+        id_proof_type: 'Aadhar',
+        id_proof_number: ''
+      });
+    } catch (error) {
+      console.error('Failed to save employee:', error);
+      alert('Failed to save employee: ' + (error.response?.data?.error || error.message));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleEdit = (emp) => {
@@ -63,9 +92,18 @@ function EmployeeManagementScreen() {
     setShowForm(true);
   };
 
-  const handleDelete = (emp) => {
+  const handleDelete = async (emp) => {
     if (window.confirm(`Delete ${emp.name}?`)) {
-      alert('Delete functionality - Backend integration needed');
+      try {
+        setLoading(true);
+        await axios.delete(`${API_URL}/api/transactions/employees/${emp._id}`, { withCredentials: true });
+        await fetchEmployees();
+      } catch (error) {
+        console.error('Failed to delete employee:', error);
+        alert('Failed to delete employee');
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
@@ -74,13 +112,33 @@ function EmployeeManagementScreen() {
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Employee Management</h3>
         <button
-          onClick={() => { setShowForm(true); setEditingEmployee(null); }}
+          onClick={() => { 
+            setShowForm(true); 
+            setEditingEmployee(null); 
+            setFormData({
+              name: '',
+              employee_id: '',
+              type: 'weaver',
+              phone: '',
+              email: '',
+              address: '',
+              dob: '',
+              gender: 'male',
+              bank_name: '',
+              account_number: '',
+              ifsc: '',
+              id_proof_type: 'Aadhar',
+              id_proof_number: ''
+            });
+          }}
           className="px-4 py-2 text-white rounded-md font-medium"
           style={{ backgroundColor: 'rgb(29, 78, 216)' }}
         >
           Add Employee
         </button>
       </div>
+
+      {loading && <div className="text-center text-blue-600">Processing...</div>}
 
       {showForm && (
         <div className="bg-white rounded-lg border border-slate-200 p-6">

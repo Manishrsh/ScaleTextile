@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { BarChart, HeatmapChart } from 'echarts/charts';
@@ -7,27 +8,43 @@ import { CanvasRenderer } from 'echarts/renderers';
 
 echarts.use([BarChart, HeatmapChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, CanvasRenderer]);
 
+const API_URL = process.env.REACT_APP_BACKEND_URL;
+
 function GroupPerformanceScreen() {
   const [filters, setFilters] = useState({
     date: new Date().toISOString().split('T')[0],
     shift: 'all',
     group: 'all'
   });
+  const [groups, setGroups] = useState([]);
+  const [machines, setMachines] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [availableGroups, setAvailableGroups] = useState([]);
 
-  // Mock data
-  const groups = [
-    { name: 'Group A', avgEfficiency: 88, totalStops: 12, fabricLength: 2500 },
-    { name: 'Group B', avgEfficiency: 92, totalStops: 8, fabricLength: 2800 },
-    { name: 'Group C', avgEfficiency: 85, totalStops: 15, fabricLength: 2300 }
-  ];
+  useEffect(() => {
+    fetchData();
+  }, [filters]);
 
-  const machines = [
-    { group: 'Group A', machine: 'L-001', weaver: 'John Doe', efficiency: 90, stops: 4, fabric: 850 },
-    { group: 'Group A', machine: 'L-002', weaver: 'Jane Smith', efficiency: 86, stops: 5, fabric: 820 },
-    { group: 'Group B', machine: 'L-006', weaver: 'Bob Wilson', efficiency: 94, stops: 2, fabric: 950 },
-    { group: 'Group B', machine: 'L-007', weaver: 'Alice Brown', efficiency: 90, stops: 3, fabric: 900 },
-    { group: 'Group C', machine: 'L-011', weaver: 'Charlie Davis', efficiency: 82, stops: 7, fabric: 780 }
-  ];
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const response = await axios.get(`${API_URL}/api/analytics/group-performance`, {
+        params: filters,
+        withCredentials: true
+      });
+      setGroups(response.data.groups || []);
+      setMachines(response.data.machines || []);
+      
+      // Update available groups list if not set
+      if (availableGroups.length === 0 && response.data.groups) {
+        setAvailableGroups(response.data.groups.map(g => g.name));
+      }
+    } catch (error) {
+      console.error('Failed to fetch group performance:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const comparisonChart = {
     tooltip: { trigger: 'axis' },
@@ -85,7 +102,7 @@ function GroupPerformanceScreen() {
             <label className="block text-xs font-medium text-gray-500 mb-1">Group</label>
             <select value={filters.group} onChange={(e) => setFilters({...filters, group: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
               <option value="all">All Groups</option>
-              {groups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
+              {availableGroups.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </div>
         </div>
@@ -93,6 +110,7 @@ function GroupPerformanceScreen() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {loading && <div className="col-span-3 text-center py-4">Loading data...</div>}
         {groups.map(group => (
           <div key={group.name} className="bg-white rounded-lg border border-slate-200 p-4">
             <p className="text-sm font-bold mb-2" style={{ color: 'rgb(29, 78, 216)' }}>{group.name}</p>
@@ -129,7 +147,7 @@ function GroupPerformanceScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {machines.map((m, idx) => (
+              {machines.length > 0 ? machines.map((m, idx) => (
                 <tr key={idx} className="hover:bg-blue-50">
                   <td className="px-4 py-3 font-medium">{m.group}</td>
                   <td className="px-4 py-3 font-mono font-bold">{m.machine}</td>
@@ -138,7 +156,9 @@ function GroupPerformanceScreen() {
                   <td className="px-4 py-3 font-mono text-red-600">{m.stops}</td>
                   <td className="px-4 py-3 font-mono">{m.fabric}m</td>
                 </tr>
-              ))}
+              )) : (
+                <tr><td colSpan="6" className="text-center py-4 text-gray-500">No data available</td></tr>
+              )}
             </tbody>
           </table>
         </div>

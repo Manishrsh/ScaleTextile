@@ -28,15 +28,20 @@ function GroupConfigScreen() {
     fetchEmployees();
   }, []);
 
-  const fetchGroups = async () => {
+  const fetchGroups = async (currentGroupId) => {
     try {
       setLoading(true);
       const response = await axios.get(`${API_URL}/api/groups`, {
         withCredentials: true
       });
-      setGroups(response.data.groups || []);
-      if (response.data.groups && response.data.groups.length > 0) {
-        setSelectedGroup(response.data.groups[0]);
+      const fetchedGroups = response.data.groups || [];
+      setGroups(fetchedGroups);
+
+      if (fetchedGroups.length > 0) {
+        const groupToSelect = fetchedGroups.find(g => g._id === currentGroupId) || fetchedGroups[0];
+        setSelectedGroup(groupToSelect);
+      } else {
+        setSelectedGroup(null);
       }
     } catch (err) {
       setError('Failed to fetch groups');
@@ -122,13 +127,12 @@ function GroupConfigScreen() {
 
   const handleAddLoomToGroup = async (loomId) => {
     try {
-      const response = await axios.post(
+      await axios.post(
         `${API_URL}/api/groups/${selectedGroup._id}/add-loom/${loomId}`,
         {},
         { withCredentials: true }
       );
-      setSelectedGroup(response.data.group);
-      setGroups(groups.map(g => g._id === selectedGroup._id ? response.data.group : g));
+      await fetchGroups(selectedGroup._id);
       setSuccess('Loom added to group');
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
@@ -139,13 +143,12 @@ function GroupConfigScreen() {
 
   const handleRemoveLoomFromGroup = async (loomId) => {
     try {
-      const response = await axios.post(
+      await axios.post(
         `${API_URL}/api/groups/${selectedGroup._id}/remove-loom/${loomId}`,
         {},
         { withCredentials: true }
       );
-      setSelectedGroup(response.data.group);
-      setGroups(groups.map(g => g._id === selectedGroup._id ? response.data.group : g));
+      await fetchGroups(selectedGroup._id);
       setSuccess('Loom removed from group');
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
@@ -169,8 +172,15 @@ function GroupConfigScreen() {
     setShowAddForm(true);
   };
 
-  const assignedLoomIds = selectedGroup?.looms?.map(l => l._id) || [];
-  const unassignedLooms = availableLooms.filter(l => !assignedLoomIds.includes(l._id));
+  // Calculate all loom IDs currently assigned to any group
+  const allAssignedLoomIds = new Set();
+  groups.forEach(g => {
+    if (g.looms) {
+      g.looms.forEach(l => allAssignedLoomIds.add(l._id));
+    }
+  });
+
+  const unassignedLooms = availableLooms.filter(l => !allAssignedLoomIds.has(l._id));
 
   return (
     <div className="space-y-6 pb-6">

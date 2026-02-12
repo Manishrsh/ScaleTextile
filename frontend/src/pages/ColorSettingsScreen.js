@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+
+const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 function ColorSettingsScreen() {
+  const [loading, setLoading] = useState(false);
   const [thresholds, setThresholds] = useState({
     efficiency: {
       green: { min: 95, max: 100 },
@@ -14,8 +18,32 @@ function ColorSettingsScreen() {
     }
   });
 
-  const handleSave = () => {
-    alert('Color settings saved! Backend integration needed.');
+  useEffect(() => {
+    fetchSettings();
+  }, []);
+
+  const fetchSettings = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
+      if (response.data.settings?.color_coding) {
+        setThresholds(response.data.settings.color_coding);
+      }
+    } catch (error) {
+      console.error('Failed to fetch settings:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    try {
+      await axios.put(`${API_URL}/api/settings`, { color_coding: thresholds }, { withCredentials: true });
+      alert('Color settings saved successfully!');
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+      alert('Failed to save settings');
+    }
   };
 
   return (
@@ -24,10 +52,11 @@ function ColorSettingsScreen() {
         <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Color Coding Settings</h3>
         <button
           onClick={handleSave}
+          disabled={loading}
           className="px-6 py-2 text-white rounded-md font-medium"
           style={{ backgroundColor: 'rgb(29, 78, 216)' }}
         >
-          Save Settings
+          {loading ? 'Loading...' : 'Save Settings'}
         </button>
       </div>
 
