@@ -1,18 +1,14 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
+const db = require('./db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const User = require('./models/User.model');
 const Role = require('./models/Role.model');
 const Factory = require('./models/Factory.model');
 
-const MONGO_URL = process.env.MONGO_URL;
-const DB_NAME = process.env.DB_NAME;
-
 async function createAdmin() {
   try {
-    await mongoose.connect(MONGO_URL, { dbName: DB_NAME });
-    console.log('Connected to MongoDB');
+    await db.initSchema();
 
     // Get Factory Admin role
     const factoryAdminRole = await Role.findOne({ name: 'Factory Admin' });
@@ -32,8 +28,7 @@ async function createAdmin() {
     const existingAdmin = await User.findOne({ email: 'scalesoft@gmail.com' });
     if (existingAdmin) {
       console.log('Admin user already exists');
-      await mongoose.connection.close();
-      return;
+      process.exit(0);
     }
 
     // Hash password
@@ -46,8 +41,8 @@ async function createAdmin() {
       email: 'scalesoft@gmail.com',
       password: hashedPassword,
       name: 'ScaleSoft Admin',
-      role_id: factoryAdminRole._id,
-      factory_id: factory._id,
+      role_id: factoryAdminRole.id,
+      factory_id: factory.id,
       is_active: true
     });
 
@@ -57,7 +52,7 @@ async function createAdmin() {
     console.log('  Role: Factory Admin');
     console.log('  Factory:', factory.name);
 
-    await mongoose.connection.close();
+    process.exit(0);
   } catch (error) {
     console.error('Error creating admin:', error);
     process.exit(1);

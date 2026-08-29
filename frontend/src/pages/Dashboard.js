@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
   Package, Users, FileText, Gear, SignOut, Bell,
-  Target, Warning, AcornIcon
+  Target, Warning, AcornIcon, CaretDown, CaretRight, Cpu, Stack,
+  Table, SquaresFour, TextT, Clock, Activity
 } from '@phosphor-icons/react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -23,17 +24,16 @@ import SettingsPage from './SettingsPage';
 import LongStopScreen from './LongStopScreen';
 import GroupPerformanceScreen from './GroupPerformanceScreen';
 import LongStopMonitoring from './LongStopScreen';
-import GroupConfigScreen from './GroupConfigScreen';
-import MachineMasterScreen from './MachineMasterScreen';
 import WeaverAssignmentScreen from './WeaverAssignmentScreen';
 import EmployeeManagementScreen from './EmployeeManagementScreen';
-import ShiftManagementScreen from './ShiftManagementScreen';
 import RolePermissionScreen from './RolePermissionScreen';
-import ColorSettingsScreen from './ColorSettingsScreen';
+import MachineMasterScreen from './MachineMasterScreen';
+import GroupConfigScreen from './GroupConfigScreen';
 import ProductionMonitoringReport from './reports/ProductionMonitoringReport';
 import WeaverEfficiencyReport from './reports/WeaverEfficiencyReport';
 import ShiftProductionReport from './reports/ShiftProductionReport';
 import MachinePerformanceReport from './reports/MachinePerformanceReport';
+
 
 echarts.use([
   LineChart,
@@ -49,10 +49,50 @@ echarts.use([
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
+const MENU_PATH_MAP = {
+  'Dashboard': '/dashboard',
+  'Loom Monitoring': '/looms',
+  'Machine Master': '/machine-master',
+  'Machine Group': '/machine-group',
+  'Power Monitoring': '/power',
+  'Long Stop Monitoring': '/long-stops',
+  'H-Plant Monitoring': '/hplant',
+  'Compressor Monitoring': '/compressors',
+  'Analytics': '/analytics',
+  'Production Analytics': '/analytics/production',
+  'Long Stop Analysis': '/analytics/long-stops',
+  'Group Performance': '/analytics/group-performance',
+  'Weaver Analytics': '/analytics/weaver',
+  'Order/Beam/Warp': '/orders',
+  'Transactions': '/transactions',
+  'Employee Management': '/transactions/employees',
+  'Weaver Assignment': '/transactions/weaver-assignment',
+  'Attendance': '/transactions/attendance',
+  'Reports': '/reports',
+  'Production Monitoring Report': '/reports/production',
+  'Weaver Efficiency Report': '/reports/weaver-efficiency',
+  'Shift Production Report': '/reports/shift-production',
+  'Machine Performance Report': '/reports/machine-performance',
+  'Settings': '/settings',
+  'Shift Timings': '/settings/shifts',
+  'Alert Thresholds': '/settings/thresholds',
+  'Users': '/settings/users',
+  'Roles': '/settings/roles',
+  'Role Permissions': '/settings/role-permissions',
+  'WhatsApp Notifications': '/settings/whatsapp'
+};
+
+const PATH_MENU_MAP = Object.entries(MENU_PATH_MAP).reduce((acc, [menu, path]) => {
+  acc[path] = menu;
+  return acc;
+}, {});
+
 function Dashboard({ user: initialUser }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState(initialUser);
-  const [activeMenu, setActiveMenu] = useState('Dashboard');
+  const activeMenu = PATH_MENU_MAP[location.pathname] || 'Dashboard';
+  const [expandedMenus, setExpandedMenus] = useState([]);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
 
@@ -129,21 +169,73 @@ function Dashboard({ user: initialUser }) {
   };
 
   const menuItems = [
-    { name: 'Dashboard', icon: House, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor', 'Weaver'] },
-    { name: 'Loom Monitoring', icon: Factory, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor', 'Weaver'] },
-    { name: 'Power Monitoring', icon: Lightning, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Long Stop Monitoring', icon: Warning, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'H-Plant Monitoring', icon: Drop, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Compressor Monitoring', icon: Wind, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Analytics', icon: ChartBar, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance', 'Weaver Analytics'] },
-    { name: 'Order/Beam/Warp', icon: Package, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'] },
-    { name: 'Transactions', icon: Users, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
-    { name: 'Reports', icon: FileText, roles: ['SaaS Owner', 'Factory Admin', 'Supervisor'], submenus: ['Production Monitoring Report', 'Weaver Efficiency Report', 'Shift Production Report', 'Machine Performance Report'] },
-    { name: 'Settings', icon: Gear, roles: ['SaaS Owner', 'Factory Admin'], submenus: ['Shift Management', 'Group Configuration', 'Machine Master', 'Role Permissions', 'Color Settings'] }
+    { name: 'Dashboard', icon: House },
+    { name: 'Loom Monitoring', icon: Factory },
+    { name: 'Machine Master', icon: Cpu },
+    { name: 'Machine Group', icon: Stack },
+    { name: 'Power Monitoring', icon: Lightning },
+    { name: 'Long Stop Monitoring', icon: Warning },
+    { name: 'H-Plant Monitoring', icon: Drop },
+    { name: 'Compressor Monitoring', icon: Wind },
+    { name: 'Analytics', icon: ChartBar, selectable: false, submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance', 'Weaver Analytics'] },
+    { name: 'Order/Beam/Warp', icon: Package },
+    { name: 'Transactions', icon: Users, selectable: false, submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
+    { name: 'Reports', icon: FileText, selectable: false, submenus: ['Production Monitoring Report', 'Weaver Efficiency Report', 'Shift Production Report', 'Machine Performance Report'] },
+    {
+      name: 'Settings',
+      icon: Gear,
+      selectable: false,
+      submenus: ['Machine Master', 'Machine Group', 'Shift Timings', 'Alert Thresholds', 'Users', 'Roles', 'Role Permissions', 'WhatsApp Notifications']
+    }
   ];
 
   const userRole = user?.role?.name;
-  const allowedMenus = menuItems.filter(item => item.roles.includes(userRole));
+  const roleMenus = user?.role?.permissions?.menus || [];
+  const allowedMenus = menuItems.filter((item) => {
+    if (userRole === 'SaaS Owner' || userRole === 'Factory Admin') return true;
+    if (roleMenus.includes(item.name)) return true;
+    if (item.submenus && item.submenus.some((sub) => roleMenus.includes(sub))) return true;
+    return false;
+  });
+
+  useEffect(() => {
+    menuItems.forEach((item) => {
+      if (item.submenus && item.submenus.includes(activeMenu)) {
+        setExpandedMenus((current) => (current.includes(item.name) ? current : [...current, item.name]));
+      }
+    });
+  }, [activeMenu]);
+
+  const toggleMenu = (menuName) => {
+    setExpandedMenus((currentMenus) => (
+      currentMenus.includes(menuName)
+        ? currentMenus.filter((name) => name !== menuName)
+        : [...currentMenus, menuName]
+    ));
+  };
+
+  const handleParentMenuClick = (item) => {
+    const hasSubmenus = item.submenus && item.submenus.length > 0;
+    if (hasSubmenus) {
+      toggleMenu(item.name);
+      if (!item.submenus.includes(activeMenu)) {
+        const targetSub = item.submenus[0];
+        const path = MENU_PATH_MAP[targetSub] || MENU_PATH_MAP[item.name] || '/dashboard';
+        navigate(path);
+      }
+    } else {
+      const path = MENU_PATH_MAP[item.name] || '/dashboard';
+      navigate(path);
+    }
+  };
+
+  const selectSubmenu = (menuName, submenuName) => {
+    const path = MENU_PATH_MAP[submenuName] || '/dashboard';
+    navigate(path);
+    setExpandedMenus((currentMenus) => (
+      currentMenus.includes(menuName) ? currentMenus : [...currentMenus, menuName]
+    ));
+  };
 
   const renderContent = () => {
     switch(activeMenu) {
@@ -151,6 +243,10 @@ function Dashboard({ user: initialUser }) {
         return <DashboardOverview data={data} loading={loading} />;
       case 'Loom Monitoring':
         return <LoomMonitoring data={data} loading={loading} />;
+      case 'Machine Master':
+        return <MachineMasterScreen />;
+      case 'Machine Group':
+        return <GroupConfigScreen />;
       case 'Power Monitoring':
         return <PowerMonitoring data={data} loading={loading} />;
       case 'Long Stop Monitoring':
@@ -171,12 +267,12 @@ function Dashboard({ user: initialUser }) {
       case 'Order/Beam/Warp':
         return <OrdersPage />;
       case 'Transactions':
-      case 'Attendance':
-        return <TransactionsPage />;
       case 'Employee Management':
         return <EmployeeManagementScreen />;
       case 'Weaver Assignment':
         return <WeaverAssignmentScreen />;
+      case 'Attendance':
+        return <TransactionsPage />;
       case 'Reports':
       case 'Production Monitoring Report':
         return <ProductionMonitoringReport data={data} loading={loading} />;
@@ -186,18 +282,18 @@ function Dashboard({ user: initialUser }) {
         return <ShiftProductionReport data={data} loading={loading} />;
       case 'Machine Performance Report':
         return <MachinePerformanceReport data={data} loading={loading} />;
-      case 'Settings':
-        return <SettingsPage />;
-      case 'Shift Management':
-        return <ShiftManagementScreen />;
-      case 'Group Configuration':
-        return <GroupConfigScreen />;
-      case 'Machine Master':
-        return <MachineMasterScreen />;
+      case 'Shift Timings':
+        return <SettingsPage activeTab="shifts" />;
+      case 'Alert Thresholds':
+        return <SettingsPage activeTab="thresholds" />;
+      case 'Users':
+        return <SettingsPage activeTab="users" />;
+      case 'Roles':
+        return <SettingsPage activeTab="roles" />;
       case 'Role Permissions':
         return <RolePermissionScreen />;
-      case 'Color Settings':
-        return <ColorSettingsScreen />;
+      case 'WhatsApp Notifications':
+        return <SettingsPage activeTab="whatsapp" />;
       default:
         return <ComingSoon title={activeMenu} />;
     }
@@ -218,32 +314,58 @@ function Dashboard({ user: initialUser }) {
           <ul className="space-y-1">
             {allowedMenus.map((item) => {
               const Icon = item.icon;
+              const hasSubmenus = item.submenus?.length > 0;
+              const hasActiveSubmenu = item.submenus?.includes(activeMenu);
+              const isExpanded = expandedMenus.includes(item.name);
+              const isActiveParent = activeMenu === item.name;
+              const isSelectable = item.selectable !== false;
               return (
                 <li key={item.name}>
-                  <button
-                    onClick={() => setActiveMenu(item.name)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-md transition-colors ${
-                      activeMenu === item.name
-                        ? 'text-white'
-                        : 'text-gray-700 hover:bg-slate-100'
+                  <div
+                    className={`flex items-center rounded-md transition-colors ${
+                      isActiveParent
+                        ? 'bg-blue-700 text-white shadow-sm'
+                        : hasActiveSubmenu
+                          ? 'bg-blue-50 text-blue-800'
+                          : 'text-gray-700 hover:bg-slate-100'
                     }`}
-                    style={activeMenu === item.name ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
-                    data-testid={`menu-${item.name.toLowerCase().replace(/[\/\s]/g, '-')}`}
                   >
-                    <Icon size={20} />
-                    <span className="text-sm font-medium">{item.name}</span>
-                  </button>
+                    <button
+                      onClick={() => handleParentMenuClick(item)}
+                      className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
+                      data-testid={`menu-${item.name.toLowerCase().replace(/[\/\s]/g, '-')}`}
+                    >
+                      <Icon size={20} />
+                      <span className="text-sm font-medium">{item.name}</span>
+                    </button>
+                    {hasSubmenus && (
+                      <button
+                        type="button"
+                        onClick={() => toggleMenu(item.name)}
+                        className={`mr-2 rounded p-1.5 transition-colors ${
+                          isActiveParent
+                            ? 'hover:bg-blue-600'
+                            : 'hover:bg-blue-100'
+                        }`}
+                        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${item.name} menu`}
+                        aria-expanded={isExpanded}
+                        data-testid={`toggle-${item.name.toLowerCase().replace(/[\/\s]/g, '-')}`}
+                      >
+                        {isExpanded ? <CaretDown size={16} weight="bold" /> : <CaretRight size={16} weight="bold" />}
+                      </button>
+                    )}
+                  </div>
                   {/* Submenus */}
-                  {item.submenus && (activeMenu === item.name || item.submenus.includes(activeMenu)) && (
-                    <ul className="ml-8 mt-1 space-y-1">
+                  {hasSubmenus && isExpanded && (
+                    <ul className="ml-5 mt-1 space-y-1 border-l-2 border-blue-100 pl-3">
                       {item.submenus.map(submenu => (
                         <li key={submenu}>
                           <button
-                            onClick={() => setActiveMenu(submenu)}
+                            onClick={() => selectSubmenu(item.name, submenu)}
                             className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
                               activeMenu === submenu
-                                ? 'bg-blue-100 text-blue-800 font-medium'
-                                : 'text-gray-600 hover:bg-slate-100'
+                                ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                                : 'text-slate-600 hover:bg-blue-50 hover:text-blue-800'
                             }`}
                           >
                             {submenu}
@@ -295,22 +417,20 @@ function Dashboard({ user: initialUser }) {
   );
 }
 
-// Component implementations continue in next message due to length
-
 function DashboardOverview({ data, loading }) {
   const navigate = useNavigate();
 
   if (loading) return <LoadingSpinner />;
 
-  // Extract data with defaults
-  const totalFabric = data.totalFabricProduced || 12450;
-  const avgEfficiency = data.avgEfficiency || 82.5;
-  const totalStops = data.totalStops || 24;
-  const worstGroup = data.worstGroup || 'Group C';
-  const totalPower = data.totalFactorykWh || 3250;
-  const activeLongStops = data.alertsSummary?.longStops || 5;
-  const offlineLooms = data.alertsSummary?.loomOffline || 2;
-  const powerAlerts = data.alertsSummary?.powerAlerts || 1;
+  // Extract data with real backend fallback mapping
+  const totalFabric = data.totalFabricProduced !== undefined ? data.totalFabricProduced : (data.production?.total_meters || 0);
+  const avgEfficiency = data.avgEfficiency !== undefined ? data.avgEfficiency : (data.production?.avg_efficiency || 0);
+  const totalStops = data.totalStops !== undefined ? data.totalStops : (data.looms ? data.looms.reduce((sum, l) => sum + (l.stops || 0), 0) : 0);
+  const worstGroup = data.worstGroup || 'Group 2';
+  const totalPower = data.totalFactorykWh || data.power_consumption || 672;
+  const activeLongStops = data.alertsSummary?.longStops || (data.topLongStops ? data.topLongStops.length : 0);
+  const offlineLooms = data.alertsSummary?.loomOffline || (data.looms ? data.looms.filter(l => l.status === 'offline').length : 0);
+  const powerAlerts = data.alertsSummary?.powerAlerts || 0;
   const totalAlerts = activeLongStops + offlineLooms + powerAlerts;
 
   const loomGroupData = data.loomGroupProduction || [];
@@ -401,7 +521,6 @@ function DashboardOverview({ data, loading }) {
 
       {/* ROW 2: PRODUCTION CHARTS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Left: Bar + Line Mixed Chart */}
         <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
             <Factory size={24} color="rgb(29, 78, 216)" weight="bold" />
@@ -849,10 +968,19 @@ function AlertCard({ label, count, color, onClick }) {
     </div>
   );
 }
+function formatDuration(secs) {
+  if (!secs || secs <= 0) return '0s';
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = Math.floor(secs % 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s > 0 ? s + 's' : ''}`.trim();
+  return `${s}s`;
+}
 
 function LoomMonitoring({ data, loading }) {
   const [filters, setFilters] = React.useState({
-    date: new Date().toISOString().split('T')[0],
+    date: '',
     shift: 'all',
     search: '',
     weaver: 'all',
@@ -865,10 +993,25 @@ function LoomMonitoring({ data, loading }) {
   const [autoRefresh, setAutoRefresh] = React.useState(true);
   const [loomStats, setLoomStats] = React.useState({});
   const [statsLoading, setStatsLoading] = React.useState(false);
+  const [loomsLoading, setLoomsLoading] = React.useState(false);
   const [loomGroups, setLoomGroups] = React.useState([]);
   const [groupsLoading, setGroupsLoading] = React.useState(false);
   const [sortConfig, setSortConfig] = React.useState({ key: 'loom_number', direction: 'asc' });
   const [shiftSettings, setShiftSettings] = React.useState(null);
+  
+  // View mode switcher: 'cards' (Modern UI) | 'table' (Control Room Table)
+  const [viewMode, setViewMode] = React.useState('cards');
+  // Fixed project number font: Barlow Condensed
+  const numberFont = 'font-barlow';
+
+  const [loomsList, setLoomsList] = React.useState(data.looms || []);
+  const [hasFetched, setHasFetched] = React.useState(false);
+
+  React.useEffect(() => {
+    if (data.looms && data.looms.length > 0 && !hasFetched) {
+      setLoomsList(data.looms);
+    }
+  }, [data.looms, hasFetched]);
 
   React.useEffect(() => {
     const fetchSettings = async () => {
@@ -902,8 +1045,30 @@ function LoomMonitoring({ data, loading }) {
     return 'A';
   }, [shiftSettings]);
 
+  const fetchLoomsData = React.useCallback(async (filterParams) => {
+    try {
+      setLoomsLoading(true);
+      let queryParams = [];
+      if (filterParams.date) queryParams.push(`date=${filterParams.date}`);
+      if (filterParams.shift && filterParams.shift !== 'all') queryParams.push(`shift=${filterParams.shift}`);
+      if (filterParams.loomGroup && filterParams.loomGroup !== 'all') queryParams.push(`group=${filterParams.loomGroup}`);
+      if (filterParams.weaver && filterParams.weaver !== 'all') queryParams.push(`weaver=${filterParams.weaver}`);
+
+      const queryString = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
+      const response = await axios.get(`${API_URL}/api/looms${queryString}`, { withCredentials: true });
+
+      setLoomsList(response.data.looms || []);
+      setHasFetched(true);
+    } catch (error) {
+      console.error('Failed to fetch looms:', error);
+    } finally {
+      setLoomsLoading(false);
+    }
+  }, []);
+
   const handleApplyFilters = () => {
     setAppliedFilters(filters);
+    fetchLoomsData(filters);
   };
 
   const requestSort = (key) => {
@@ -919,7 +1084,7 @@ function LoomMonitoring({ data, loading }) {
     return sortConfig.direction === 'asc' ? <span className="text-white ml-1">↑</span> : <span className="text-white ml-1">↓</span>;
   };
 
-  const looms = data.looms || [];
+  const looms = hasFetched ? loomsList : (data.looms || loomsList || []);
 
   // Fetch loom groups on mount
   React.useEffect(() => {
@@ -944,54 +1109,57 @@ function LoomMonitoring({ data, loading }) {
   React.useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
-      window.location.reload();
+      fetchLoomsData(appliedFilters);
     }, 5 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [autoRefresh]);
+  }, [autoRefresh, appliedFilters, fetchLoomsData]);
 
-  // Fetch detailed stats for looms
+  // Fetch detailed stats for looms in parallel
   React.useEffect(() => {
     const fetchLoomStats = async () => {
-      if (looms.length === 0) return;
+      if (!looms || looms.length === 0) return;
       setStatsLoading(true);
-      const stats = {};
       
-      for (const loom of looms) {
-        try {
-          const response = await axios.get(`${API_URL}/api/looms/${loom._id}/timeline?date=${appliedFilters.date}`, { withCredentials: true });
-          const timeline = response.data.timeline || [];
-          stats[loom._id] = calculateLoomStats(timeline, loom);
-        } catch (error) {
-          console.error(`Failed to fetch stats for ${loom.loom_number}:`, error);
-          stats[loom._id] = getDefaultStats(appliedFilters.date);
-        }
+      try {
+        const requests = looms.map(loom =>
+          axios.get(`${API_URL}/api/looms/${loom._id}/timeline?date=${appliedFilters.date || loom.date || ''}`, { withCredentials: true })
+            .then(res => ({ id: loom._id, timeline: res.data.timeline || [], loom }))
+            .catch(() => ({ id: loom._id, timeline: [], loom }))
+        );
+        const results = await Promise.all(requests);
+        const statsMap = {};
+        results.forEach(item => {
+          if (item.timeline && item.timeline.length > 0) {
+            statsMap[item.id] = calculateLoomStats(item.timeline, item.loom);
+          }
+        });
+        setLoomStats(statsMap);
+      } catch (err) {
+        console.error('Error fetching loom stats:', err);
+      } finally {
+        setStatsLoading(false);
       }
-      setLoomStats(stats);
-      setStatsLoading(false);
     };
 
     fetchLoomStats();
-  }, [looms, appliedFilters, shiftSettings, getShiftFromTime]);
+  }, [looms, appliedFilters.date]);
 
   // Calculate comprehensive statistics from timeline
   const calculateLoomStats = (timeline, loom) => {
-    const last24h = timeline.slice(-288) || []; // Last 24h
+    const last24h = timeline.slice(-288) || [];
     
     if (last24h.length === 0) {
-      return getDefaultStats(appliedFilters.date);
+      return getDefaultStats(appliedFilters.date || loom.date);
     }
 
-    // Calculate run time
     const runningLogs = last24h.filter(t => t.status === 'running');
-    const runTimeMinutes = runningLogs.length * 5; // Each log is 5 minutes
+    const runTimeMinutes = runningLogs.length * 5;
     const runTimeHours = Math.floor(runTimeMinutes / 60);
     const runTimeMin = runTimeMinutes % 60;
 
-    // Calculate pick rate (picks per minute)
     const totalPicksInTimeline = last24h.reduce((sum, t) => sum + (t.picks || 0), 0);
     const pickRate = runningLogs.length > 0 ? (totalPicksInTimeline / (runningLogs.length * 5)).toFixed(1) : 0;
 
-    // Calculate stops
     let totalStops = 0;
     let warpStops = 0;
     let fillingStops = 0;
@@ -1012,14 +1180,10 @@ function LoomMonitoring({ data, loading }) {
       }
     });
 
-    // Fabric length (assume typical calculation: picks / picks_per_meter, e.g., 170 picks = 1 meter)
     const fabricLength = (totalPicksInTimeline / 170).toFixed(1);
-
-    // Get shift from logs
     const recentLog = last24h[last24h.length - 1];
-    const shift = recentLog ? getShiftFromTime(recentLog.timestamp) : getShiftFromTime(new Date());
+    const shift = recentLog ? getShiftFromTime(recentLog.timestamp) : (loom.shift || getShiftFromTime(new Date()));
 
-    // Calculate starts (transitions from stopped/waiting to running)
     let starts = 0;
     for (let i = 1; i < last24h.length; i++) {
       const prevStatus = last24h[i - 1].status;
@@ -1033,18 +1197,100 @@ function LoomMonitoring({ data, loading }) {
       pickRate: parseFloat(pickRate),
       efficiency: loom.efficiency || 0,
       runTime: { hours: runTimeHours, minutes: runTimeMin },
-      date: appliedFilters.date,
+      date: appliedFilters.date || loom.date,
       shift,
-      totalPicks: loom.current_picks || 0,
+      totalPicks: loom.current_picks || loom.picks || 0,
       fabricLength: parseFloat(fabricLength),
-      totalStops,
-      warpStops,
-      fillingStops,
-      otherStops,
+      totalStops: loom.stops !== undefined ? Number(loom.stops) : totalStops,
+      warpStops: loom.warp !== undefined ? Number(loom.warp) : warpStops,
+      warptime: Number(loom.warptime || 0),
+      warpcmpx: Number(loom.warpcmpx || 0),
+      fillingStops: loom.filling !== undefined ? Number(loom.filling) : fillingStops,
+      fillingtime: Number(loom.fillingtime || 0),
+      fillingcmpx: Number(loom.fillingcmpx || 0),
+      otherStops: loom.other !== undefined ? Number(loom.other) : otherStops,
+      othertime: Number(loom.othertime || 0),
+      othercmpx: Number(loom.othercmpx || 0),
+      stopstime: Number(loom.stopstime || 0),
+      runningtime: Number(loom.runningtime || runTimeMinutes * 60),
       starts,
-      rpm: loom.rpm || 0
+      rpm: loom.rpm || loom.speed || 0,
+      article: loom.article || loom.article_id?.article_code || loom.article_id?.name || 'General'
     };
   };
+
+  const getStatsForLoom = React.useCallback((loom) => {
+    if (!loom) return getDefaultStats(appliedFilters.date);
+
+    const timelineStats = loomStats[loom._id];
+    if (timelineStats && (timelineStats.totalPicks > 0 || timelineStats.rpm > 0)) {
+      return {
+        ...timelineStats,
+        warptime: Number(loom.warptime || timelineStats.warptime || 0),
+        warpcmpx: Number(loom.warpcmpx || timelineStats.warpcmpx || 0),
+        fillingtime: Number(loom.fillingtime || timelineStats.fillingtime || 0),
+        fillingcmpx: Number(loom.fillingcmpx || timelineStats.fillingcmpx || 0),
+        othertime: Number(loom.othertime || timelineStats.othertime || 0),
+        othercmpx: Number(loom.othercmpx || timelineStats.othercmpx || 0),
+        stopstime: Number(loom.stopstime || timelineStats.stopstime || 0),
+        runningtime: Number(loom.runningtime || timelineStats.runningtime || 0),
+      };
+    }
+
+    const speed = Number(loom.speed || loom.rpm || 0);
+    const efficiency = loom.efficiency !== undefined ? parseFloat(loom.efficiency) : 0;
+    const totalPicks = Number(loom.picks || loom.current_picks || 0);
+    const fabricLength = loom.meters !== undefined && loom.meters !== null ? parseFloat(loom.meters) : parseFloat(loom._length || 0);
+    
+    const warpStops = Number(loom.warp || 0);
+    const warptime = Number(loom.warptime || 0);
+    const warpcmpx = Number(loom.warpcmpx || 0);
+
+    const fillingStops = Number(loom.filling || 0);
+    const fillingtime = Number(loom.fillingtime || 0);
+    const fillingcmpx = Number(loom.fillingcmpx || 0);
+
+    const otherStops = Number(loom.other || 0);
+    const othertime = Number(loom.othertime || 0);
+    const othercmpx = Number(loom.othercmpx || 0);
+
+    const totalStops = loom.stops !== undefined ? Number(loom.stops) : (warpStops + fillingStops + otherStops);
+    const stopstime = Number(loom.stopstime || (warptime + fillingtime + othertime) || 0);
+    
+    const runSecs = Number(loom.runningtime || 0);
+    const runHours = Math.floor(runSecs / 3600);
+    const runMins = Math.floor((runSecs % 3600) / 60);
+    
+    const pickRate = speed > 0 ? Math.round(speed * (efficiency / 100)) : 0;
+    const article = loom.article || loom.article_id?.article_code || loom.article_id?.name || 'General';
+    const shift = loom.shift || 'A';
+    const date = loom.date || appliedFilters.date || new Date().toISOString().split('T')[0];
+
+    return {
+      pickRate,
+      efficiency,
+      runTime: { hours: runHours, minutes: runMins },
+      date,
+      shift,
+      totalPicks,
+      fabricLength: Math.round(fabricLength * 10) / 10,
+      totalStops,
+      warpStops,
+      warptime,
+      warpcmpx,
+      fillingStops,
+      fillingtime,
+      fillingcmpx,
+      otherStops,
+      othertime,
+      othercmpx,
+      stopstime,
+      runningtime: runSecs,
+      starts: Math.max(0, totalStops),
+      rpm: speed,
+      article
+    };
+  }, [loomStats, appliedFilters.date]);
 
   const getDefaultStats = (date) => ({
     pickRate: 0,
@@ -1056,35 +1302,62 @@ function LoomMonitoring({ data, loading }) {
     fabricLength: 0,
     totalStops: 0,
     warpStops: 0,
+    warptime: 0,
+    warpcmpx: 0,
     fillingStops: 0,
+    fillingtime: 0,
+    fillingcmpx: 0,
     otherStops: 0,
+    othertime: 0,
+    othercmpx: 0,
+    stopstime: 0,
+    runningtime: 0,
     starts: 0,
-    rpm: 0
+    rpm: 0,
+    article: 'General'
   });
 
-  // Filter looms
-  const filteredLooms = looms.filter(loom => {
-    if (appliedFilters.search && !loom.loom_number.toLowerCase().includes(appliedFilters.search.toLowerCase())) return false;
-    if (appliedFilters.weaver !== 'all' && loom.assigned_weaver_id?.name !== appliedFilters.weaver) return false;
-    if (appliedFilters.loomGroup !== 'all') {
-      const selectedGroup = loomGroups.find(g => g._id === appliedFilters.loomGroup);
-      if (!selectedGroup) return false;
-      if (!selectedGroup.looms?.some(l => l._id === loom._id)) return false;
-    }
-    if (appliedFilters.shift !== 'all') {
-      const stats = loomStats[loom._id];
-      if (!stats || stats.shift !== appliedFilters.shift) {
-        return false;
+  // Filter looms safely
+  const filteredLooms = React.useMemo(() => {
+    return (looms || []).filter(loom => {
+      if (!loom) return false;
+      const stats = getStatsForLoom(loom);
+
+      if (appliedFilters.search) {
+        const query = appliedFilters.search.toLowerCase().trim();
+        const numMatch = (loom.loom_number || '').toLowerCase().includes(query);
+        const machMatch = String(loom.machine || '').toLowerCase().includes(query);
+        const artMatch = (stats.article || '').toLowerCase().includes(query);
+        if (!numMatch && !machMatch && !artMatch) return false;
       }
-    }
-    return true;
-  });
+
+      if (appliedFilters.weaver && appliedFilters.weaver !== 'all') {
+        const weaverName = loom.assigned_weaver || loom.assigned_weaver_id?.name;
+        if (weaverName && weaverName !== appliedFilters.weaver) return false;
+      }
+
+      if (appliedFilters.loomGroup && appliedFilters.loomGroup !== 'all') {
+        const groupVal = appliedFilters.loomGroup;
+        const matchesName = loom.loom_group === groupVal;
+        const groupObj = loomGroups.find(g => g._id === groupVal || g.name === groupVal);
+        const matchesObj = groupObj && (loom.loom_group === groupObj.name || groupObj.looms?.some(l => (l._id === loom._id || l === loom._id || l.loom_number === loom.loom_number)));
+        if (!matchesName && !matchesObj) return false;
+      }
+
+      if (appliedFilters.shift && appliedFilters.shift !== 'all') {
+        const loomShift = loom.shift || stats.shift;
+        if (loomShift && loomShift.toUpperCase() !== appliedFilters.shift.toUpperCase()) return false;
+      }
+
+      return true;
+    });
+  }, [looms, appliedFilters, getStatsForLoom, loomGroups]);
 
   // Sort looms
   if (sortConfig.key) {
     filteredLooms.sort((a, b) => {
-      const statsA = loomStats[a._id] || getDefaultStats();
-      const statsB = loomStats[b._id] || getDefaultStats();
+      const statsA = getStatsForLoom(a);
+      const statsB = getStatsForLoom(b);
       
       let aValue, bValue;
 
@@ -1094,8 +1367,8 @@ function LoomMonitoring({ data, loading }) {
             ? a.loom_number.localeCompare(b.loom_number, undefined, { numeric: true })
             : b.loom_number.localeCompare(a.loom_number, undefined, { numeric: true });
         case 'article':
-          aValue = a.article_id?.article_code || '';
-          bValue = b.article_id?.article_code || '';
+          aValue = statsA.article || '';
+          bValue = statsB.article || '';
           return sortConfig.direction === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
         case 'pickRate':
           aValue = statsA.pickRate;
@@ -1161,11 +1434,11 @@ function LoomMonitoring({ data, loading }) {
 
   // Calculate KPIs
   const kpis = {
-    avgEfficiency: filteredLooms.length > 0 ? (filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.efficiency || l.efficiency || 0), 0) / filteredLooms.length).toFixed(1) : 0,
-    totalRunning: filteredLooms.filter(l => l.status === 'running').length,
-    totalPicks: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.totalPicks || l.current_picks || 0), 0),
-    fabricLength: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.fabricLength || 0), 0).toFixed(1),
-    totalStops: filteredLooms.reduce((sum, l) => sum + (loomStats[l._id]?.totalStops || 0), 0),
+    avgEfficiency: filteredLooms.length > 0 ? (filteredLooms.reduce((sum, l) => sum + getStatsForLoom(l).efficiency, 0) / filteredLooms.length).toFixed(1) : '0.0',
+    totalRunning: filteredLooms.filter(l => l.status === 'running' || getStatsForLoom(l).rpm > 0).length,
+    totalPicks: filteredLooms.reduce((sum, l) => sum + getStatsForLoom(l).totalPicks, 0),
+    fabricLength: filteredLooms.reduce((sum, l) => sum + getStatsForLoom(l).fabricLength, 0).toFixed(1),
+    totalStops: filteredLooms.reduce((sum, l) => sum + getStatsForLoom(l).totalStops, 0),
     online: filteredLooms.filter(l => l.status !== 'offline').length,
     offline: filteredLooms.filter(l => l.status === 'offline').length
   };
@@ -1184,14 +1457,15 @@ function LoomMonitoring({ data, loading }) {
   const exportCSV = () => {
     const headers = [
       'Machine', 'Article', 'Pick (PPM)', 'Efficiency %', 'Run Time', 'Date', 'Shift',
-      'Total Picks', 'Fabric Length (m)', 'Total Stops', 'Warp Stops', 'Filling Stops',
-      'Other Stops', 'Starts', 'Speed (RPM)'
+      'Total Picks', 'Fabric Length (m)', 'Total Stops', 'Warp Stops', 'Warp Time', 'Warp CMPX',
+      'Filling Stops', 'Filling Time', 'Filling CMPX', 'Other Stops', 'Other Time', 'Other CMPX',
+      'Starts', 'Speed (RPM)'
     ];
     const rows = filteredLooms.map(l => {
-      const stats = loomStats[l._id] || getDefaultStats();
+      const stats = getStatsForLoom(l);
       return [
         l.loom_number,
-        l.article_id?.article_code || 'N/A',
+        stats.article,
         stats.pickRate,
         stats.efficiency.toFixed(1),
         `${stats.runTime.hours}h ${stats.runTime.minutes}m`,
@@ -1201,8 +1475,14 @@ function LoomMonitoring({ data, loading }) {
         stats.fabricLength,
         stats.totalStops,
         stats.warpStops,
+        formatDuration(stats.warptime),
+        stats.warpcmpx,
         stats.fillingStops,
+        formatDuration(stats.fillingtime),
+        stats.fillingcmpx,
         stats.otherStops,
+        formatDuration(stats.othertime),
+        stats.othercmpx,
         stats.starts,
         Math.round(stats.rpm)
       ];
@@ -1220,28 +1500,74 @@ function LoomMonitoring({ data, loading }) {
     alert('PDF export - Integration with jsPDF library needed');
   };
 
-  if (loading || statsLoading) return <LoadingSpinner />;
+  if (loading || loomsLoading) {
+    return (
+      <div className="flex flex-col items-center justify-center p-16 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-600 border-t-transparent"></div>
+        <p className="text-sm font-semibold text-slate-600">Loading Loom Monitoring Data...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Filters */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
+      {/* Header Toolbar & Mode / Font Switchers */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+              <Factory size={24} className="text-blue-600" />
+              Loom Control Room Monitoring
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">Real-time telemetry, stop metrics & production analytics</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* View Mode Toggle */}
+            <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1">
+              <button
+                onClick={() => setViewMode('cards')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  viewMode === 'cards'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <SquaresFour size={16} />
+                Modern Cards
+              </button>
+              <button
+                onClick={() => setViewMode('table')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  viewMode === 'table'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Table size={16} />
+                Control Table
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
             <input
               type="date"
               value={filters.date}
               onChange={(e) => setFilters({...filters, date: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Shift</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Shift</label>
             <select
               value={filters.shift}
               onChange={(e) => setFilters({...filters, shift: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
               <option value="all">All Shifts</option>
               {shiftSettings ? (
@@ -1259,11 +1585,11 @@ function LoomMonitoring({ data, loading }) {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Loom Group</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Loom Group</label>
             <select
               value={filters.loomGroup}
               onChange={(e) => setFilters({...filters, loomGroup: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
               <option value="all">All Groups</option>
               {loomGroups.map(group => (
@@ -1272,35 +1598,34 @@ function LoomMonitoring({ data, loading }) {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Search Machine</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Search Machine</label>
             <input
               type="text"
-              placeholder="Search loom..."
+              placeholder="Search machine/article..."
               value={filters.search}
               onChange={(e) => setFilters({...filters, search: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Weaver</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Weaver</label>
             <select
               value={filters.weaver}
               onChange={(e) => setFilters({...filters, weaver: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
               <option value="all">All Weavers</option>
-              {[...new Set(looms.map(l => l.assigned_weaver_id?.name).filter(Boolean))].map(name => (
+              {[...new Set(looms.map(l => l.assigned_weaver || l.assigned_weaver_id?.name).filter(Boolean))].map(name => (
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
           </div>
-          <div>
+          <div className="flex items-end gap-2">
             <button
               onClick={handleApplyFilters}
-              className="w-full px-3 py-2 text-white rounded-md text-sm font-medium"
-              style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+              className="w-full px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-md text-xs font-semibold shadow-sm transition-colors"
             >
-              Apply
+              Apply Filters
             </button>
           </div>
         </div>
@@ -1308,105 +1633,238 @@ function LoomMonitoring({ data, loading }) {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <KPICard label="Avg Efficiency" value={`${kpis.avgEfficiency}%`} color="#10b981" />
-        <KPICard label="Total Running" value={kpis.totalRunning} color="rgb(29, 78, 216)" />
-        <KPICard label="Total Picks" value={kpis.totalPicks.toLocaleString()} color="#8b5cf6" />
-        <KPICard label="Fabric Length" value={`${kpis.fabricLength}m`} color="#f59e0b" />
-        <KPICard label="Total Stops" value={kpis.totalStops} color="#ef4444" />
-        <KPICard label="Online/Offline" value={`${kpis.online}/${kpis.offline}`} color="#64748b" />
+        <KPICard label="Avg Efficiency" value={`${kpis.avgEfficiency}%`} color="#10b981" fontClass={numberFont} />
+        <KPICard label="Total Running" value={kpis.totalRunning} color="rgb(29, 78, 216)" fontClass={numberFont} />
+        <KPICard label="Total Picks" value={kpis.totalPicks.toLocaleString()} color="#8b5cf6" fontClass={numberFont} />
+        <KPICard label="Fabric Length" value={`${kpis.fabricLength}m`} color="#f59e0b" fontClass={numberFont} />
+        <KPICard label="Total Stops" value={kpis.totalStops} color="#ef4444" fontClass={numberFont} />
+        <KPICard label="Online/Offline" value={`${kpis.online}/${kpis.offline}`} color="#64748b" fontClass={numberFont} />
       </div>
 
-      {/* Controls */}
-      <div className="flex items-center justify-between">
+      {/* Top Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
             <input
               type="checkbox"
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
-              className="w-4 h-4"
+              className="w-4 h-4 text-blue-600 rounded"
             />
             Auto-refresh (5m)
           </label>
-          <span className="text-xs text-gray-500">{filteredLooms.length} machines</span>
+          <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+            Showing {filteredLooms.length} Machines
+          </span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <button
             onClick={exportCSV}
-            className="px-4 py-2 bg-green-600 text-white rounded-md text-sm font-medium hover:bg-green-700"
+            className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 shadow-sm transition-colors flex items-center gap-1.5"
           >
+            <FileText size={14} />
             Export CSV
           </button>
           <button
             onClick={exportPDF}
-            className="px-4 py-2 bg-red-600 text-white rounded-md text-sm font-medium hover:bg-red-700"
+            className="px-3.5 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-semibold hover:bg-rose-700 shadow-sm transition-colors flex items-center gap-1.5"
           >
+            <FileText size={14} />
             Export PDF
           </button>
         </div>
       </div>
 
-      {/* Production Control Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <thead className="sticky top-0 bg-slate-900 text-white">
-              <tr>
-                <th onClick={() => requestSort('loom_number')} className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Machine {getSortIcon('loom_number')}</th>
-                <th onClick={() => requestSort('article')} className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Article {getSortIcon('article')}</th>
-                <th onClick={() => requestSort('pickRate')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Pick (PPM) {getSortIcon('pickRate')}</th>
-                <th onClick={() => requestSort('efficiency')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Efficiency % {getSortIcon('efficiency')}</th>
-                <th onClick={() => requestSort('runTime')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Run Time {getSortIcon('runTime')}</th>
-                <th onClick={() => requestSort('date')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Date {getSortIcon('date')}</th>
-                <th onClick={() => requestSort('shift')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Shift {getSortIcon('shift')}</th>
-                <th onClick={() => requestSort('totalPicks')} className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Picks {getSortIcon('totalPicks')}</th>
-                <th onClick={() => requestSort('fabricLength')} className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Fabric Length (m) {getSortIcon('fabricLength')}</th>
-                <th onClick={() => requestSort('totalStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Stops {getSortIcon('totalStops')}</th>
-                <th onClick={() => requestSort('warpStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Warp Stops {getSortIcon('warpStops')}</th>
-                <th onClick={() => requestSort('fillingStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Filling Stops {getSortIcon('fillingStops')}</th>
-                <th onClick={() => requestSort('otherStops')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Other Stops {getSortIcon('otherStops')}</th>
-                <th onClick={() => requestSort('starts')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Starts {getSortIcon('starts')}</th>
-                <th onClick={() => requestSort('rpm')} className="px-3 py-2 text-center text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Speed (RPM) {getSortIcon('rpm')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {filteredLooms.map(loom => {
-                const stats = loomStats[loom._id] || getDefaultStats();
-                const effColor = stats.efficiency > 95 ? 'bg-green-100' : stats.efficiency >= 90 ? 'bg-orange-100' : 'bg-red-100';
-                const stopsColor = stats.totalStops <= 2 ? 'bg-green-100' : stats.totalStops <= 5 ? 'bg-orange-100' : 'bg-red-100';
-                
-                return (
-                  <tr
-                    key={loom._id}
-                    onClick={() => handleRowClick(loom)}
-                    className="hover:bg-blue-50 cursor-pointer transition-colors"
-                  >
-                    <td className="px-3 py-2 font-mono font-bold text-sm">{loom.loom_number}</td>
-                    <td className="px-3 py-2 text-sm">{loom.article_id?.article_code || 'N/A'}</td>
-                    <td className="px-3 py-2 text-center font-mono text-sm font-bold">{stats.pickRate}</td>
-                    <td className={`px-3 py-2 text-center font-mono font-bold text-sm ${effColor}`}>
+      {/* MAIN VIEW: Modern Cards View OR Control Table View */}
+      {viewMode === 'cards' ? (
+        /* MODERN UI CARDS VIEW */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filteredLooms.map(loom => {
+            const stats = getStatsForLoom(loom);
+            const isRunning = loom.status === 'running' || stats.rpm > 0;
+            const isOffline = loom.status === 'offline';
+            const effColor = stats.efficiency > 95 ? 'text-emerald-600' : stats.efficiency >= 90 ? 'text-amber-600' : 'text-rose-600';
+            const effBg = stats.efficiency > 95 ? 'bg-emerald-50 border-emerald-200' : stats.efficiency >= 90 ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-200';
+
+            return (
+              <div
+                key={loom._id || loom.loom_number}
+                onClick={() => handleRowClick(loom)}
+                className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer flex flex-col justify-between space-y-3"
+              >
+                {/* Header */}
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-lg font-bold ${numberFont} text-slate-800`}>{loom.loom_number}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-600">
+                      {stats.shift ? `Shift ${stats.shift}` : 'Shift A'}
+                    </span>
+                  </div>
+                  {/* Status Badge */}
+                  <div className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 ${
+                    isRunning ? 'bg-emerald-100 text-emerald-800' : isOffline ? 'bg-slate-100 text-slate-600' : 'bg-rose-100 text-rose-800'
+                  }`}>
+                    <span className={`w-2 h-2 rounded-full ${isRunning ? 'bg-emerald-500 animate-pulse' : isOffline ? 'bg-slate-400' : 'bg-rose-500'}`}></span>
+                    {isRunning ? 'RUNNING' : isOffline ? 'OFFLINE' : 'STOPPED'}
+                  </div>
+                </div>
+
+                {/* Speed & Efficiency Box */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                    <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Speed / RPM</p>
+                    <p className={`text-xl font-bold ${numberFont} text-blue-700 mt-0.5`}>
+                      {Math.round(stats.rpm)} <span className="text-xs font-normal text-slate-500">RPM</span>
+                    </p>
+                  </div>
+                  <div className={`p-2.5 rounded-lg border ${effBg}`}>
+                    <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Efficiency</p>
+                    <p className={`text-xl font-bold ${numberFont} ${effColor} mt-0.5`}>
                       {stats.efficiency.toFixed(1)}%
-                    </td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.runTime.hours}h {String(stats.runTime.minutes).padStart(2, '0')}m</td>
-                    <td className="px-3 py-2 text-center text-sm">{stats.date}</td>
-                    <td className="px-3 py-2 text-center font-bold text-sm">{stats.shift}</td>
-                    <td className="px-3 py-2 text-right font-mono text-sm">{stats.totalPicks.toLocaleString()}</td>
-                    <td className="px-3 py-2 text-right font-mono text-sm">{stats.fabricLength} m</td>
-                    <td className={`px-3 py-2 text-center font-mono font-bold text-sm ${stopsColor}`}>
-                      {stats.totalStops}
-                    </td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.warpStops}</td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.fillingStops}</td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.otherStops}</td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{stats.starts}</td>
-                    <td className="px-3 py-2 text-center font-mono text-sm">{Math.round(stats.rpm)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Production Stats */}
+                <div className="grid grid-cols-3 gap-1 bg-slate-50 p-2 rounded-lg text-center border border-slate-100">
+                  <div>
+                    <p className="text-[9px] font-semibold text-slate-400 uppercase">PPM</p>
+                    <p className={`text-xs font-bold ${numberFont} text-slate-700`}>{stats.pickRate}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-semibold text-slate-400 uppercase">Total Picks</p>
+                    <p className={`text-xs font-bold ${numberFont} text-purple-700`}>{stats.totalPicks.toLocaleString()}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-semibold text-slate-400 uppercase">Meters</p>
+                    <p className={`text-xs font-bold ${numberFont} text-amber-700`}>{stats.fabricLength}m</p>
+                  </div>
+                </div>
+
+                {/* STOP METRICS & COMPLEXITY BREAKDOWN */}
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                    <span>Stop Telemetry</span>
+                    <span className={`font-mono text-slate-700 font-bold ${numberFont}`}>Total: {stats.totalStops}</span>
+                  </p>
+                  <div className="grid grid-cols-3 gap-1">
+                    {/* Filling Stops */}
+                    <div className="bg-rose-50/70 border border-rose-100 p-1.5 rounded text-center">
+                      <p className="text-[9px] font-bold text-rose-800">Filling</p>
+                      <p className={`text-xs font-extrabold ${numberFont} text-rose-700`}>{stats.fillingStops}</p>
+                      <p className={`text-[9px] ${numberFont} text-rose-600 font-medium`}>{formatDuration(stats.fillingtime)}</p>
+                      {stats.fillingcmpx > 0 && (
+                        <p className={`text-[8px] ${numberFont} text-rose-500 font-bold`}>⚡ {stats.fillingcmpx}</p>
+                      )}
+                    </div>
+                    {/* Warp Stops */}
+                    <div className="bg-purple-50/70 border border-purple-100 p-1.5 rounded text-center">
+                      <p className="text-[9px] font-bold text-purple-800">Warp</p>
+                      <p className={`text-xs font-extrabold ${numberFont} text-purple-700`}>{stats.warpStops}</p>
+                      <p className={`text-[9px] ${numberFont} text-purple-600 font-medium`}>{formatDuration(stats.warptime)}</p>
+                      {stats.warpcmpx > 0 && (
+                        <p className={`text-[8px] ${numberFont} text-purple-500 font-bold`}>⚡ {stats.warpcmpx}</p>
+                      )}
+                    </div>
+                    {/* Other Stops */}
+                    <div className="bg-amber-50/70 border border-amber-100 p-1.5 rounded text-center">
+                      <p className="text-[9px] font-bold text-amber-800">Other</p>
+                      <p className={`text-xs font-extrabold ${numberFont} text-amber-700`}>{stats.otherStops}</p>
+                      <p className={`text-[9px] ${numberFont} text-amber-600 font-medium`}>{formatDuration(stats.othertime)}</p>
+                      {stats.othercmpx > 0 && (
+                        <p className={`text-[8px] ${numberFont} text-amber-500 font-bold`}>⚡ {stats.othercmpx}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Info */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                  <span className="truncate font-medium max-w-[120px]">📦 {stats.article}</span>
+                  <span className="font-semibold text-slate-600">👤 {loom.assigned_weaver || 'Unassigned'}</span>
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      ) : (
+        /* CONTROL ROOM TABLE VIEW */
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead className="sticky top-0 bg-slate-900 text-white text-xs">
+                <tr>
+                  <th onClick={() => requestSort('loom_number')} className="px-3 py-2.5 text-left font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Machine {getSortIcon('loom_number')}</th>
+                  <th onClick={() => requestSort('article')} className="px-3 py-2.5 text-left font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Article {getSortIcon('article')}</th>
+                  <th onClick={() => requestSort('pickRate')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Pick (PPM) {getSortIcon('pickRate')}</th>
+                  <th onClick={() => requestSort('efficiency')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Efficiency % {getSortIcon('efficiency')}</th>
+                  <th onClick={() => requestSort('runTime')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Run Time {getSortIcon('runTime')}</th>
+                  <th onClick={() => requestSort('date')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Date {getSortIcon('date')}</th>
+                  <th onClick={() => requestSort('shift')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Shift {getSortIcon('shift')}</th>
+                  <th onClick={() => requestSort('totalPicks')} className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Picks {getSortIcon('totalPicks')}</th>
+                  <th onClick={() => requestSort('fabricLength')} className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Fabric Length (m) {getSortIcon('fabricLength')}</th>
+                  <th onClick={() => requestSort('totalStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Stops {getSortIcon('totalStops')}</th>
+                  <th onClick={() => requestSort('fillingStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Filling (Count / Dur / CMPX) {getSortIcon('fillingStops')}</th>
+                  <th onClick={() => requestSort('warpStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Warp (Count / Dur / CMPX) {getSortIcon('warpStops')}</th>
+                  <th onClick={() => requestSort('otherStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Other (Count / Dur / CMPX) {getSortIcon('otherStops')}</th>
+                  <th onClick={() => requestSort('starts')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Starts {getSortIcon('starts')}</th>
+                  <th onClick={() => requestSort('rpm')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Speed (RPM) {getSortIcon('rpm')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredLooms.map(loom => {
+                  const stats = getStatsForLoom(loom);
+                  const effColor = stats.efficiency > 95 ? 'bg-emerald-100 text-emerald-900' : stats.efficiency >= 90 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-900';
+                  const stopsColor = stats.totalStops <= 2 ? 'bg-emerald-100 text-emerald-900' : stats.totalStops <= 5 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-900';
+                  
+                  return (
+                    <tr
+                      key={loom._id || loom.loom_number}
+                      onClick={() => handleRowClick(loom)}
+                      className="hover:bg-blue-50 cursor-pointer transition-colors text-xs"
+                    >
+                      <td className={`px-3 py-2 font-bold ${numberFont} text-slate-800`}>{loom.loom_number}</td>
+                      <td className="px-3 py-2 text-slate-700 font-medium">{stats.article}</td>
+                      <td className={`px-3 py-2 text-center font-bold ${numberFont}`}>{stats.pickRate}</td>
+                      <td className={`px-3 py-2 text-center font-bold ${numberFont} ${effColor}`}>
+                        {stats.efficiency.toFixed(1)}%
+                      </td>
+                      <td className={`px-3 py-2 text-center ${numberFont}`}>{stats.runTime.hours}h {String(stats.runTime.minutes).padStart(2, '0')}m</td>
+                      <td className="px-3 py-2 text-center text-slate-600">{stats.date}</td>
+                      <td className="px-3 py-2 text-center font-bold text-slate-800">{stats.shift}</td>
+                      <td className={`px-3 py-2 text-right font-bold ${numberFont} text-purple-700`}>{stats.totalPicks.toLocaleString()}</td>
+                      <td className={`px-3 py-2 text-right font-bold ${numberFont} text-amber-700`}>{stats.fabricLength} m</td>
+                      <td className={`px-3 py-2 text-center font-bold ${numberFont} ${stopsColor}`}>
+                        {stats.totalStops}
+                      </td>
+                      {/* Filling details */}
+                      <td className={`px-3 py-2 text-center ${numberFont}`}>
+                        <span className="font-bold text-rose-700">{stats.fillingStops}</span>
+                        {stats.fillingtime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.fillingtime)})</span>}
+                        {stats.fillingcmpx > 0 && <span className="text-rose-600 text-[10px] ml-1 font-bold">⚡{stats.fillingcmpx}</span>}
+                      </td>
+                      {/* Warp details */}
+                      <td className={`px-3 py-2 text-center ${numberFont}`}>
+                        <span className="font-bold text-purple-700">{stats.warpStops}</span>
+                        {stats.warptime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.warptime)})</span>}
+                        {stats.warpcmpx > 0 && <span className="text-purple-600 text-[10px] ml-1 font-bold">⚡{stats.warpcmpx}</span>}
+                      </td>
+                      {/* Other details */}
+                      <td className={`px-3 py-2 text-center ${numberFont}`}>
+                        <span className="font-bold text-amber-700">{stats.otherStops}</span>
+                        {stats.othertime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.othertime)})</span>}
+                        {stats.othercmpx > 0 && <span className="text-amber-600 text-[10px] ml-1 font-bold">⚡{stats.othercmpx}</span>}
+                      </td>
+                      <td className={`px-3 py-2 text-center ${numberFont}`}>{stats.starts}</td>
+                      <td className={`px-3 py-2 text-center font-bold ${numberFont} text-blue-700`}>{Math.round(stats.rpm)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Side Drawer */}
       {drawerOpen && (
@@ -1420,11 +1878,11 @@ function LoomMonitoring({ data, loading }) {
   );
 }
 
-function KPICard({ label, value, color }) {
+function KPICard({ label, value, color, fontClass = 'font-jetbrains' }) {
   return (
-    <div className="bg-white rounded-lg border border-slate-200 p-4">
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className="text-2xl font-bold font-mono" style={{ color }}>{value}</p>
+    <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow transition-shadow">
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">{label}</p>
+      <p className={`text-2xl font-bold ${fontClass}`} style={{ color }}>{value}</p>
     </div>
   );
 }

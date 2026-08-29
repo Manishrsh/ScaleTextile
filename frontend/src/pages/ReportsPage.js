@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -13,14 +13,16 @@ function ReportsPage() {
   });
 
   const reports = [
+    { id: 'machine', name: 'Machine Performance Report', endpoint: '/api/reports/machine' },
+    { id: 'production', name: 'Production Monitoring Report', endpoint: '/api/reports/production' },
+    { id: 'shift-production', name: 'Shift Production Report', endpoint: '/api/reports/shift-production' },
+    { id: 'weaver', name: 'Weaver Efficiency Report', endpoint: '/api/reports/weaver' },
+    { id: 'long-stops', name: 'Long Stops Report', endpoint: '/api/reports/long-stops' },
     { id: 'employee', name: 'Employee Report', endpoint: '/api/reports/employee' },
-    { id: 'machine', name: 'Machine Report', endpoint: '/api/reports/machine' },
-    { id: 'power', name: 'Power Report', endpoint: '/api/reports/power' },
-    { id: 'production', name: 'Production Report', endpoint: '/api/reports/production' },
-    { id: 'long-stops', name: 'Long Stops Report', endpoint: '/api/reports/long-stops' }
+    { id: 'power', name: 'Power Report', endpoint: '/api/reports/power' }
   ];
 
-  const generateReport = async () => {
+  const generateReport = useCallback(async () => {
     setLoading(true);
     try {
       const report = reports.find(r => r.id === activeReport);
@@ -34,11 +36,56 @@ function ReportsPage() {
     } finally {
       setLoading(false);
     }
+  }, [activeReport, dateRange]);
+
+  useEffect(() => {
+    generateReport();
+  }, [generateReport]);
+
+  const exportCSV = () => {
+    if (!reportData) return;
+    let headers = [];
+    let rows = [];
+
+    if (activeReport === 'machine') {
+      const list = reportData.machine_report || [];
+      headers = ['Loom Number', 'Article', 'Speed (RPM)', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Total Stops', 'Warp Stops', 'Filling Stops', 'Other Stops', 'Run (Hours)'];
+      rows = list.map(i => [i.loom_number, i.article, i.speed, `${i.efficiency}%`, i.total_picks, i.total_meters, i.stops, i.warp_stops, i.filling_stops, i.other_stops, i.run_hours]);
+    } else if (activeReport === 'production') {
+      const list = reportData.production_report || [];
+      headers = ['Date', 'Shift', 'Total Picks', 'Meters (m)', 'Avg Efficiency %', 'Avg RPM', 'Total Stops', 'Run (Hours)'];
+      rows = list.map(i => [i.date, i.shift, i.total_picks, i.total_meters, `${i.avg_efficiency}%`, i.avg_speed, i.total_stops, i.run_hours]);
+    } else if (activeReport === 'shift-production') {
+      const list = reportData.shift_report || [];
+      headers = ['Shift', 'Active Machines', 'Total Picks', 'Meters (m)', 'Avg Efficiency %', 'Total Stops', 'Run (Hours)'];
+      rows = list.map(i => [i.shift, i.machines_active, i.total_picks, i.total_meters, `${i.avg_efficiency}%`, i.total_stops, i.run_hours]);
+    } else if (activeReport === 'weaver') {
+      const list = reportData.weaver_report || [];
+      headers = ['Weaver Name', 'Employee ID', 'Loom Number', 'Shift', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Stops'];
+      rows = list.map(i => [i.weaver_name, i.employee_id, i.loom_number, i.shift, `${i.efficiency}%`, i.total_picks, i.total_meters, i.stops]);
+    } else if (activeReport === 'long-stops') {
+      const list = reportData.long_stops_report || [];
+      headers = ['Loom Number', 'Date', 'Shift', 'Start Time', 'End Time', 'Duration (Min)', 'Reason'];
+      rows = list.map(i => [i.loom_number, i.date, i.shift, i.start_time, i.end_time, i.duration_minutes, i.reason]);
+    }
+
+    if (!rows.length) return alert('No data to export');
+
+    const csvContent = [headers, ...rows].map(e => e.map(cell => `"${cell}"`).join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `${activeReport}_report.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
-    <div>
-      <div className="bg-white rounded-lg border border-slate-200 p-6 mb-6">
+    <div className="space-y-6">
+      {/* Controls */}
+      <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
         <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>Report Configuration</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
@@ -46,7 +93,7 @@ function ReportsPage() {
             <select
               value={activeReport}
               onChange={(e) => setActiveReport(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 font-medium text-sm"
             >
               {reports.map(report => (
                 <option key={report.id} value={report.id}>{report.name}</option>
@@ -59,7 +106,7 @@ function ReportsPage() {
               type="date"
               value={dateRange.start_date}
               onChange={(e) => setDateRange({ ...dateRange, start_date: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 text-sm"
             />
           </div>
           <div>
@@ -68,7 +115,7 @@ function ReportsPage() {
               type="date"
               value={dateRange.end_date}
               onChange={(e) => setDateRange({ ...dateRange, end_date: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 text-sm"
             />
           </div>
         </div>
@@ -76,30 +123,39 @@ function ReportsPage() {
           <button
             onClick={generateReport}
             disabled={loading}
-            className="px-6 py-2 text-white rounded-md font-medium disabled:opacity-50"
+            className="px-6 py-2.5 text-white rounded-md font-semibold text-sm transition-colors shadow-sm disabled:opacity-50"
             style={{ backgroundColor: 'rgb(29, 78, 216)' }}
           >
-            {loading ? 'Generating...' : 'Generate Report'}
+            {loading ? 'Generating...' : 'Refresh Report'}
           </button>
           {reportData && (
             <button
-              onClick={() => alert('Export functionality - Coming soon')}
-              className="px-6 py-2 bg-green-600 text-white rounded-md font-medium"
+              onClick={exportCSV}
+              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-semibold text-sm transition-colors shadow-sm"
             >
-              Export PDF
+              Export CSV
             </button>
           )}
         </div>
       </div>
 
-      {reportData && (
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>
-            {reports.find(r => r.id === activeReport)?.name}
-          </h3>
+      {/* Report Display */}
+      {loading ? (
+        <div className="bg-white rounded-lg border border-slate-200 p-12 text-center">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent mb-2"></div>
+          <p className="text-gray-500 text-sm font-medium">Loading report data from raw_data...</p>
+        </div>
+      ) : reportData ? (
+        <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm overflow-x-auto">
+          <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
+              {reports.find(r => r.id === activeReport)?.name}
+            </h3>
+            <span className="text-xs text-gray-500 font-mono">Live Data Source: raw_data</span>
+          </div>
           <ReportContent type={activeReport} data={reportData} />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -108,46 +164,34 @@ function ReportContent({ type, data }) {
   if (type === 'machine') {
     const report = data.machine_report || [];
     return (
-      <table className="w-full">
-        <thead className="bg-slate-50">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Loom</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Running (min)</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stopped (min)</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Picks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Loom</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Article</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Speed (RPM)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Efficiency</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Picks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Meters (m)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Stops</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Warp Breaks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Filling Breaks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Run Time (Hrs)</th>
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
           {report.map((item, idx) => (
-            <tr key={idx}>
-              <td className="px-6 py-4 font-mono font-bold">{item.loom_number}</td>
-              <td className="px-6 py-4 font-mono">{item.running_minutes}</td>
-              <td className="px-6 py-4 font-mono">{item.stopped_minutes}</td>
-              <td className="px-6 py-4 font-mono font-bold">{item.efficiency}%</td>
-              <td className="px-6 py-4 font-mono">{item.total_picks.toLocaleString()}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
-  }
-
-  if (type === 'power') {
-    const report = data.power_report || [];
-    return (
-      <table className="w-full">
-        <thead className="bg-slate-50">
-          <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total kWh</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {report.map((item, idx) => (
-            <tr key={idx}>
-              <td className="px-6 py-4 font-mono">{item._id}</td>
-              <td className="px-6 py-4 font-mono font-bold">{item.total_kwh.toFixed(2)}</td>
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-bold text-blue-600">{item.loom_number}</td>
+              <td className="px-4 py-3 font-sans text-gray-800 font-medium">{item.article}</td>
+              <td className="px-4 py-3">{item.speed}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{item.efficiency}%</td>
+              <td className="px-4 py-3 font-bold">{item.total_picks ? item.total_picks.toLocaleString() : 0}</td>
+              <td className="px-4 py-3 font-bold text-blue-800">{item.total_meters || item.meters || 0} m</td>
+              <td className="px-4 py-3 text-red-600 font-bold">{item.stops}</td>
+              <td className="px-4 py-3">{item.warp_stops}</td>
+              <td className="px-4 py-3">{item.filling_stops}</td>
+              <td className="px-4 py-3">{item.run_hours} h</td>
             </tr>
           ))}
         </tbody>
@@ -158,22 +202,30 @@ function ReportContent({ type, data }) {
   if (type === 'production') {
     const report = data.production_report || [];
     return (
-      <table className="w-full">
-        <thead className="bg-slate-50">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Shift</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Picks</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Avg Efficiency</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Date</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Shift</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Picks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Fabric Length (m)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Avg Efficiency</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Avg Speed (RPM)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Stops</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Run Time (Hrs)</th>
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
           {report.map((item, idx) => (
-            <tr key={idx}>
-              <td className="px-6 py-4 font-mono">{item._id.date}</td>
-              <td className="px-6 py-4 font-mono">{item._id.shift}</td>
-              <td className="px-6 py-4 font-mono font-bold">{item.total_picks.toLocaleString()}</td>
-              <td className="px-6 py-4 font-mono">{item.avg_efficiency.toFixed(2)}%</td>
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-bold text-gray-800">{item.date || item._id?.date}</td>
+              <td className="px-4 py-3 font-bold text-blue-600">{item.shift || item._id?.shift}</td>
+              <td className="px-4 py-3 font-bold">{item.total_picks ? item.total_picks.toLocaleString() : 0}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{item.total_meters || 0} m</td>
+              <td className="px-4 py-3 font-bold text-blue-700">{item.avg_efficiency}%</td>
+              <td className="px-4 py-3">{item.avg_speed}</td>
+              <td className="px-4 py-3 text-red-600 font-bold">{item.total_stops}</td>
+              <td className="px-4 py-3">{item.run_hours} h</td>
             </tr>
           ))}
         </tbody>
@@ -181,7 +233,161 @@ function ReportContent({ type, data }) {
     );
   }
 
-  return <p className="text-gray-500">Report data format not yet implemented for this type</p>;
+  if (type === 'shift-production') {
+    const report = data.shift_report || [];
+    return (
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th className="px-4 py-3 font-semibold text-gray-700">Shift</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Active Looms</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Picks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Fabric Length (m)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Avg Efficiency</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Stops</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Run Time (Hrs)</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
+          {report.map((item, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-bold text-blue-600 text-sm">Shift {item.shift}</td>
+              <td className="px-4 py-3 font-bold">{item.machines_active}</td>
+              <td className="px-4 py-3 font-bold">{item.total_picks ? item.total_picks.toLocaleString() : 0}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{item.total_meters || 0} m</td>
+              <td className="px-4 py-3 font-bold text-blue-700">{item.avg_efficiency}%</td>
+              <td className="px-4 py-3 text-red-600 font-bold">{item.total_stops}</td>
+              <td className="px-4 py-3">{item.run_hours} h</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+
+  if (type === 'weaver') {
+    const report = data.weaver_report || [];
+    return (
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th className="px-4 py-3 font-semibold text-gray-700">Weaver Name</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Employee ID</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Loom</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Shift</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Efficiency</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Picks</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Meters (m)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Stops</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
+          {report.map((item, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-sans font-bold text-gray-800">{item.weaver_name || item.name}</td>
+              <td className="px-4 py-3">{item.employee_id}</td>
+              <td className="px-4 py-3 font-bold text-blue-600">{item.loom_number}</td>
+              <td className="px-4 py-3">{item.shift}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{item.efficiency}%</td>
+              <td className="px-4 py-3 font-bold">{item.total_picks ? item.total_picks.toLocaleString() : 0}</td>
+              <td className="px-4 py-3 font-bold text-blue-700">{item.total_meters || 0} m</td>
+              <td className="px-4 py-3 text-red-600 font-bold">{item.stops}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+
+  if (type === 'long-stops') {
+    const report = data.long_stops_report || [];
+    return (
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th className="px-4 py-3 font-semibold text-gray-700">Loom</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Date</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Shift</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Start Time</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">End Time</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Duration</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Reason</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
+          {report.map((item, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-bold text-blue-600">{item.loom_number}</td>
+              <td className="px-4 py-3 text-gray-800">{item.date}</td>
+              <td className="px-4 py-3">{item.shift}</td>
+              <td className="px-4 py-3">{item.start_time}</td>
+              <td className="px-4 py-3">{item.end_time}</td>
+              <td className="px-4 py-3 font-bold text-red-600">{item.duration_minutes} mins</td>
+              <td className="px-4 py-3 font-sans font-medium text-gray-700">{item.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+
+  if (type === 'power') {
+    const report = data.power_report || [];
+    return (
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th className="px-4 py-3 font-semibold text-gray-700">Date</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total kWh</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Unit Cost (₹)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Cost (₹)</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Picks / kWh</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
+          {report.map((item, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-bold text-gray-800">{item.date || item._id}</td>
+              <td className="px-4 py-3 font-bold text-blue-600">{item.total_kwh} kWh</td>
+              <td className="px-4 py-3">₹{item.unit_cost || 7.5}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">₹{(item.total_cost || (item.total_kwh * 7.5)).toLocaleString()}</td>
+              <td className="px-4 py-3 font-bold text-blue-800">{item.picks_per_kwh ? item.picks_per_kwh.toLocaleString() : 'N/A'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+
+  if (type === 'employee') {
+    const report = data.employee_report || [];
+    return (
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th className="px-4 py-3 font-semibold text-gray-700">Employee Name</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">ID</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Type</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Present Days</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Total Hours</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
+          {report.map((item, idx) => (
+            <tr key={idx} className="hover:bg-slate-50">
+              <td className="px-4 py-3 font-sans font-bold text-gray-800">{item.name}</td>
+              <td className="px-4 py-3">{item.employee_id}</td>
+              <td className="px-4 py-3 font-sans capitalize">{item.type}</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{item.present_days} days</td>
+              <td className="px-4 py-3 font-bold">{item.total_hours} hrs</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+
+  return <p className="text-gray-500 text-sm">Select a report type above to view details.</p>;
 }
 
 export default ReportsPage;

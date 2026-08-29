@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Trash, Plus,FileCIcon , Edit2, X } from '@phosphor-icons/react';
+import { Stack, Plus, Pencil, Trash, X, User, Cpu, Check, Info } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -183,64 +183,85 @@ function GroupConfigScreen() {
   const unassignedLooms = availableLooms.filter(l => !allAssignedLoomIds.has(l._id));
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Alert Messages */}
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start justify-between">
-          <span className="text-red-800">{error}</span>
-          <button onClick={() => setError(null)} className="text-red-600">
-            <X size={20} />
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between shadow-sm">
+          <span className="text-rose-800 text-sm font-medium">{error}</span>
+          <button onClick={() => setError(null)} className="text-rose-600 hover:text-rose-800">
+            <X size={18} />
           </button>
         </div>
       )}
       {success && (
-        <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-start justify-between">
-          <span className="text-green-800">{success}</span>
-          <button onClick={() => setSuccess(null)} className="text-green-600">
-            <X size={20} />
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center justify-between shadow-sm">
+          <span className="text-emerald-800 text-sm font-medium">{success}</span>
+          <button onClick={() => setSuccess(null)} className="text-emerald-600 hover:text-emerald-800">
+            <X size={18} />
           </button>
         </div>
       )}
 
-      {/* Add/Edit Form Modal */}
+      {/* Header Container */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+            <Stack size={24} weight="duotone" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-slate-800">Machine Group Configuration</h3>
+            <p className="text-xs text-slate-500">Group looms together for collective monitoring, reporting, and supervisor assignments.</p>
+          </div>
+        </div>
+
+        <button
+          onClick={openAddForm}
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-sm shadow-blue-600/20 active:scale-[0.99]"
+        >
+          <Plus size={18} />
+          <span>Create New Group</span>
+        </button>
+      </div>
+
+      {/* Add / Edit Form Modal */}
       {(showAddForm || showEditForm) && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
-                {showAddForm ? 'Add New Group' : 'Edit Group'}
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl border border-slate-100 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-800">
+                {showAddForm ? 'Create New Machine Group' : 'Edit Machine Group'}
               </h3>
-              <button onClick={() => { setShowAddForm(false); setShowEditForm(false); }} className="text-gray-500">
-                <X size={20} />
+              <button onClick={() => { setShowAddForm(false); setShowEditForm(false); }} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
               </button>
             </div>
 
             <form onSubmit={showAddForm ? handleAddGroup : handleEditGroup} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Group Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Group Name *</label>
                 <input
                   type="text"
                   required
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  placeholder="Enter group name"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+                  placeholder="e.g. Group A - High Speed Looms"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
                 <textarea
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  placeholder="Enter group description"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+                  placeholder="e.g. Main weaving section looms 01-10"
                   rows="3"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Assign Employee</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Assign Supervisor / Manager</label>
                 <select
                   value={formData.assigned_employee_id}
                   onChange={(e) => {
@@ -251,7 +272,7 @@ function GroupConfigScreen() {
                       assigned_employee_name: emp?.name || ''
                     });
                   }}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
                 >
                   <option value="">Select an employee</option>
                   {availableEmployees.map(emp => (
@@ -260,20 +281,19 @@ function GroupConfigScreen() {
                 </select>
               </div>
 
-              <div className="flex gap-3 justify-end pt-4">
+              <div className="flex gap-3 justify-end pt-3">
                 <button
                   type="button"
                   onClick={() => { setShowAddForm(false); setShowEditForm(false); }}
-                  className="px-4 py-2 text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50"
+                  className="px-4 py-2 text-sm font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-white rounded-md"
-                  style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+                  className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all"
                 >
-                  {showAddForm ? 'Create Group' : 'Update Group'}
+                  {showAddForm ? 'Create Group' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -282,133 +302,157 @@ function GroupConfigScreen() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Group List */}
-        <div className="bg-white rounded-lg border border-slate-200 p-4 h-fit">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Groups</h3>
+        {/* Left: Group List Panel */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h4 className="text-sm font-bold text-slate-800">Factory Groups</h4>
             <button
               onClick={openAddForm}
-              className="flex items-center gap-2 px-3 py-2 text-white rounded-md text-sm"
-              style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+              className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+              title="Add Group"
             >
               <Plus size={16} />
-              Add
             </button>
           </div>
 
           {loading ? (
-            <div className="text-center py-8 text-gray-500">Loading...</div>
+            <div className="text-center py-8 text-slate-400 text-xs italic">Loading groups...</div>
           ) : groups.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">No groups found</div>
+            <div className="text-center py-8 text-slate-400 text-xs italic">No groups found</div>
           ) : (
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {groups.map(group => (
-                <div
-                  key={group._id}
-                  onClick={() => setSelectedGroup(group)}
-                  className={`p-3 rounded-md cursor-pointer border-2 transition-colors ${
-                    selectedGroup?._id === group._id 
-                      ? 'border-blue-500 bg-blue-50' 
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <p className="font-bold text-sm">{group.name}</p>
-                  <p className="text-xs text-gray-500">{group.looms?.length || 0} looms</p>
-                  {group.assigned_employee_name && (
-                    <p className="text-xs text-gray-600">Emp: {group.assigned_employee_name}</p>
-                  )}
-                </div>
-              ))}
+            <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
+              {groups.map(group => {
+                const isSelected = selectedGroup?._id === group._id;
+
+                return (
+                  <div
+                    key={group._id}
+                    onClick={() => setSelectedGroup(group)}
+                    className={`p-3.5 rounded-xl cursor-pointer border transition-all ${
+                      isSelected
+                        ? 'border-blue-500 bg-blue-50/50 shadow-xs'
+                        : 'border-slate-100 hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-slate-800 text-sm">{group.name}</p>
+                      <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-bold rounded-full">
+                        {group.looms?.length || 0} looms
+                      </span>
+                    </div>
+                    {group.assigned_employee_name && (
+                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+                        <User size={12} className="text-slate-400" />
+                        <span>Supervisor: {group.assigned_employee_name}</span>
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Right: Group Details & Loom Selector */}
+        {/* Right: Group Details & Loom Manager Panel */}
         {selectedGroup ? (
-          <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
-                Configure {selectedGroup.name}
-              </h3>
-              <div className="flex gap-2">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">
+                  {selectedGroup.name}
+                </h3>
+                {selectedGroup.description && (
+                  <p className="text-xs text-slate-500 mt-0.5">{selectedGroup.description}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   onClick={openEditForm}
-                  className="flex items-center gap-2 px-3 py-2 text-blue-600 border border-blue-200 rounded-md hover:bg-blue-50 text-sm"
+                  className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                  title="Edit Group"
                 >
-                  <FileCIcon size={16} />
-                  Edit
+                  <Pencil size={18} />
                 </button>
                 <button
                   onClick={handleDeleteGroup}
-                  className="flex items-center gap-2 px-3 py-2 text-red-600 border border-red-200 rounded-md hover:bg-red-50 text-sm"
+                  className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                  title="Delete Group"
                 >
-                  <Trash size={16} />
-                  Delete
+                  <Trash size={18} />
                 </button>
               </div>
             </div>
 
-            {selectedGroup.description && (
-              <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-md">
-                <p className="text-sm text-gray-700">{selectedGroup.description}</p>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Current Looms */}
-              <div>
-                <h4 className="text-sm font-medium text-gray-700 mb-3">Assigned Looms ({selectedGroup.looms?.length || 0})</h4>
-                <div className="space-y-2 max-h-64 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
+              {/* Assigned Looms Panel */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Assigned Looms ({selectedGroup.looms?.length || 0})
+                  </h4>
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto rounded-xl border border-slate-100 p-3 bg-slate-50/40">
                   {selectedGroup.looms && selectedGroup.looms.length > 0 ? (
                     selectedGroup.looms.map(loom => (
-                      <div key={loom._id} className="flex items-center justify-between p-3 bg-green-50 border border-green-200 rounded-md">
-                        <div>
-                          <span className="font-mono font-bold text-sm">{loom.loom_number}</span>
-                          <p className="text-xs text-gray-500">Status: {loom.status}</p>
+                      <div key={loom._id} className="flex items-center justify-between p-3 bg-emerald-50/80 border border-emerald-200/60 rounded-xl shadow-2xs">
+                        <div className="flex items-center gap-2">
+                          <Cpu size={18} className="text-emerald-700" />
+                          <div>
+                            <span className="font-mono font-bold text-slate-800 text-sm">{loom.loom_number}</span>
+                            <p className="text-[10px] text-emerald-800 font-semibold uppercase">Status: {loom.status || 'Active'}</p>
+                          </div>
                         </div>
                         <button
                           onClick={() => handleRemoveLoomFromGroup(loom._id)}
-                          className="text-red-600 hover:text-red-800 font-medium text-sm"
+                          className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-100/80 rounded-lg transition-all"
                         >
                           Remove
                         </button>
                       </div>
                     ))
                   ) : (
-                    <p className="text-center text-gray-500 text-sm py-4">No looms assigned</p>
+                    <p className="text-center text-slate-400 text-xs py-8 italic">No looms assigned to this group</p>
                   )}
                 </div>
               </div>
 
-              {/* Available Looms */}
-              <div>
-                <h4 className="text-sm font-medium text-gray-700 mb-3">Available Looms ({unassignedLooms.length})</h4>
-                <div className="space-y-2 max-h-64 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
+              {/* Available Looms Panel */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Available Looms ({unassignedLooms.length})
+                  </h4>
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto rounded-xl border border-slate-100 p-3 bg-slate-50/40">
                   {unassignedLooms.length > 0 ? (
                     unassignedLooms.map(loom => (
-                      <div key={loom._id} className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-md">
-                        <div>
-                          <span className="font-mono font-bold text-sm">{loom.loom_number}</span>
-                          <p className="text-xs text-gray-500">Status: {loom.status}</p>
+                      <div key={loom._id} className="flex items-center justify-between p-3 bg-white border border-slate-200/80 rounded-xl shadow-2xs">
+                        <div className="flex items-center gap-2">
+                          <Cpu size={18} className="text-slate-500" />
+                          <div>
+                            <span className="font-mono font-bold text-slate-800 text-sm">{loom.loom_number}</span>
+                            <p className="text-[10px] text-slate-500 uppercase">Status: {loom.status || 'Active'}</p>
+                          </div>
                         </div>
                         <button
                           onClick={() => handleAddLoomToGroup(loom._id)}
-                          className="text-green-600 hover:text-green-800 font-medium text-sm"
+                          className="px-2.5 py-1 text-xs font-semibold text-emerald-600 hover:bg-emerald-50 rounded-lg border border-emerald-200 transition-all"
                         >
-                          Add
+                          + Add
                         </button>
                       </div>
                     ))
                   ) : (
-                    <p className="text-center text-gray-500 text-sm py-4">All looms assigned</p>
+                    <p className="text-center text-slate-400 text-xs py-8 italic">All factory looms are assigned</p>
                   )}
                 </div>
               </div>
             </div>
           </div>
         ) : (
-          <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 flex items-center justify-center text-gray-500">
-            <p>Select a group to configure</p>
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-12 flex flex-col items-center justify-center text-center text-slate-400 shadow-sm">
+            <Stack size={32} className="text-slate-300 mb-2" />
+            <p className="text-sm font-medium">Select a group from the list to view and configure looms</p>
           </div>
         )}
       </div>

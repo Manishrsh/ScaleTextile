@@ -3,16 +3,39 @@ const router = express.Router();
 const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
 const Order = require('../models/Order.model');
 const Beam = require('../models/Beam.model');
+const rawDataService = require('../services/rawDataService');
 
 router.use(authenticateUser);
 
 // Get all orders
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const orders = await Order.find({ factory_id: factoryId })
-      .populate('article_id')
-      .sort({ created_at: -1 });
+    const rawOrders = await rawDataService.getOrderData();
+    const currentLooms = await rawDataService.getParsedShifts({ nr: 'Current' });
+
+    const orders = rawOrders.map(o => {
+      const loom = currentLooms.find(l => l.machine === o.machine);
+      const setLength = o.setorderlength || 5000;
+      const actualLength = o.actualorderlength > 0 ? o.actualorderlength : Math.round(o.setclothlength * 10);
+      const remaining = Math.max(0, setLength - actualLength);
+
+      return {
+        _id: `ord-${o.machine}`,
+        order_number: `ORD-${o.machine}`,
+        customer_name: `Customer ${o.machine}`,
+        article_name: o.article,
+        total_length: setLength,
+        produced_length: actualLength,
+        remaining_length: Math.round(remaining * 10) / 10,
+        machine: o.machine,
+        setclothlength: o.setclothlength,
+        actualclothlength: o.actualclothlength,
+        status: actualLength >= setLength ? 'completed' : 'in_progress',
+        progress: setLength > 0 ? Math.min(100, Math.max(0, ((actualLength / setLength) * 100))).toFixed(1) : '0.0',
+        created_at: new Date()
+      };
+    });
+
     res.json({ orders });
   } catch (error) {
     console.error('Get orders error:', error);
@@ -23,10 +46,9 @@ router.get('/', async (req, res) => {
 // Create order
 router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
     const orderData = { ...req.body, factory_id: factoryId };
     orderData.remaining_length = orderData.total_length;
-    
     const order = await Order.create(orderData);
     res.status(201).json({ order });
   } catch (error) {
@@ -38,61 +60,23 @@ router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) =>
 // Get beams
 router.get('/beams', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const beams = await Beam.find({ factory_id: factoryId })
-      .populate('order_id')
-      .populate('assigned_loom_id')
-      .sort({ created_at: -1 });
-    
-    const beamsWithRemaining = beams.map(beam => ({
-      ...beam.toObject(),
-      remaining_length: beam.total_length - beam.used_length
+    const rawOrders = await rawDataService.getOrderData();
+
+    const beams = rawOrders.map((o, idx) => ({
+      _id: `bm-${o.machine}`,
+      beam_number: `BM-${String(idx + 1).padStart(3, '0')}`,
+      total_length: o.setclothlength || 500,
+      used_length: o.actualclothlength || 100,
+      remaining_length: Math.max(0, (o.setclothlength || 500) - (o.actualclothlength || 100)),
+      assigned_loom: `L-${o.machine}`,
+      article: o.article,
+      status: (o.setclothlength - o.actualclothlength) <= 0 ? 'exhausted' : 'active'
     }));
 
-    res.json({ beams: beamsWithRemaining });
+    res.json({ beams });
   } catch (error) {
     console.error('Get beams error:', error);
     res.status(500).json({ error: 'Failed to fetch beams' });
-  }
-});
-
-// Create beam
-router.post('/beams', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
-  try {
-    const factoryId = req.user.factory_id?._id;
-    const beamData = { ...req.body, factory_id: factoryId };
-    beamData.remaining_length = beamData.total_length;
-    
-    const beam = await Beam.create(beamData);
-    res.status(201).json({ beam });
-  } catch (error) {
-    console.error('Create beam error:', error);
-    res.status(500).json({ error: 'Failed to create beam' });
-  }
-});
-
-// Update beam usage
-router.put('/beams/:id/usage', async (req, res) => {
-  try {
-    const { used_length } = req.body;
-    const beam = await Beam.findById(req.params.id);
-    
-    if (!beam) {
-      return res.status(404).json({ error: 'Beam not found' });
-    }
-
-    beam.used_length = used_length;
-    beam.remaining_length = beam.total_length - used_length;
-    
-    if (beam.remaining_length <= 0) {
-      beam.status = 'exhausted';
-    }
-
-    await beam.save();
-    res.json({ beam });
-  } catch (error) {
-    console.error('Update beam error:', error);
-    res.status(500).json({ error: 'Failed to update beam' });
   }
 });
 

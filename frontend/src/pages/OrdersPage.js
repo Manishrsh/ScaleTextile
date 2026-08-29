@@ -16,7 +16,7 @@ function OrdersPage() {
         if (activeTab === 'orders') {
           const response = await axios.get(`${API_URL}/api/orders`, { withCredentials: true });
           setOrders(response.data.orders || []);
-        } else {
+        } else if (activeTab === 'beams') {
           const response = await axios.get(`${API_URL}/api/orders/beams`, { withCredentials: true });
           setBeams(response.data.beams || []);
         }
@@ -31,39 +31,30 @@ function OrdersPage() {
   }, [activeTab]);
 
   return (
-    <div>
-      <div className="flex gap-4 mb-6">
+    <div className="space-y-6">
+      <div className="flex gap-4">
         <button
           onClick={() => setActiveTab('orders')}
-          className={`px-6 py-2 rounded-md font-medium ${activeTab === 'orders' ? 'text-white' : 'bg-white text-gray-700'}`}
-          style={activeTab === 'orders' ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
+          className={`px-6 py-2.5 rounded-md font-bold text-sm shadow-sm transition-colors ${activeTab === 'orders' ? 'text-white bg-blue-700' : 'bg-white text-gray-700 border border-slate-200 hover:bg-slate-50'}`}
         >
-          Orders
+          Active Orders (raw_data)
         </button>
         <button
           onClick={() => setActiveTab('beams')}
-          className={`px-6 py-2 rounded-md font-medium ${activeTab === 'beams' ? 'text-white' : 'bg-white text-gray-700'}`}
-          style={activeTab === 'beams' ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
+          className={`px-6 py-2.5 rounded-md font-bold text-sm shadow-sm transition-colors ${activeTab === 'beams' ? 'text-white bg-blue-700' : 'bg-white text-gray-700 border border-slate-200 hover:bg-slate-50'}`}
         >
-          Beams
-        </button>
-        <button
-          onClick={() => setActiveTab('warp')}
-          className={`px-6 py-2 rounded-md font-medium ${activeTab === 'warp' ? 'text-white' : 'bg-white text-gray-700'}`}
-          style={activeTab === 'warp' ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
-        >
-          Warp Tracking
+          Beam Monitoring
         </button>
       </div>
 
       {loading ? (
-        <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div></div>
+        <div className="flex justify-center p-12 bg-white rounded-lg border border-slate-200">
+          <div className="animate-spin rounded-full h-10 w-10 border-4 border-blue-600 border-t-transparent"></div>
+        </div>
       ) : activeTab === 'orders' ? (
         <OrdersTable orders={orders} />
-      ) : activeTab === 'beams' ? (
-        <BeamsTable beams={beams} />
       ) : (
-        <WarpTracking />
+        <BeamsTable beams={beams} />
       )}
     </div>
   );
@@ -71,47 +62,46 @@ function OrdersPage() {
 
 function OrdersTable({ orders }) {
   if (orders.length === 0) {
-    return <div className="bg-white rounded-lg border p-8 text-center text-gray-500">No orders found. Create sample orders in the database.</div>;
+    return <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-gray-500">No orders found in raw_data.</div>;
   }
 
   return (
-    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-      <table className="w-full">
-        <thead className="bg-slate-50">
+    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order #</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Customer</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Length</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Produced</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Remaining</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Progress</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Order #</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Machine</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Article</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Target Length</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Produced Length</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Remaining</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Progress</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Status</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-200">
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
           {orders.map((order) => {
-            const progress = ((order.produced_length / order.total_length) * 100).toFixed(1);
+            const pct = Math.min(100, Math.max(0, parseFloat(order.progress || 0)));
             return (
               <tr key={order._id} className="hover:bg-slate-50">
-                <td className="px-6 py-4 font-mono font-bold">{order.order_number}</td>
-                <td className="px-6 py-4">{order.customer_name}</td>
-                <td className="px-6 py-4 font-mono">{order.total_length}m</td>
-                <td className="px-6 py-4 font-mono">{order.produced_length}m</td>
-                <td className="px-6 py-4 font-mono">{order.total_length - order.produced_length}m</td>
-                <td className="px-6 py-4">
+                <td className="px-4 py-3 font-bold text-blue-600">{order.order_number}</td>
+                <td className="px-4 py-3 font-bold text-gray-800">L-{order.machine}</td>
+                <td className="px-4 py-3 font-sans font-medium text-gray-800">{order.article_name || order.article}</td>
+                <td className="px-4 py-3 font-bold">{order.total_length} m</td>
+                <td className="px-4 py-3 font-bold text-emerald-600">{order.produced_length} m</td>
+                <td className="px-4 py-3 text-gray-600">{order.remaining_length} m</td>
+                <td className="px-4 py-3 min-w-[140px]">
                   <div className="flex items-center gap-2">
-                    <div className="flex-1 bg-gray-200 rounded-full h-2">
-                      <div className="h-2 rounded-full" style={{ width: `${progress}%`, backgroundColor: 'rgb(29, 78, 216)' }}></div>
+                    <div className="flex-1 bg-slate-200 rounded-full h-2 overflow-hidden">
+                      <div className="h-2 rounded-full bg-blue-600" style={{ width: `${pct}%` }}></div>
                     </div>
-                    <span className="text-sm font-mono">{progress}%</span>
+                    <span className="text-xs font-bold text-gray-700">{pct}%</span>
                   </div>
                 </td>
-                <td className="px-6 py-4">
-                  <span className={`px-3 py-1 rounded-full text-xs ${
-                    order.status === 'completed' ? 'bg-green-100 text-green-800' :
-                    order.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
-                    order.status === 'cancelled' ? 'bg-red-100 text-red-800' :
-                    'bg-gray-100 text-gray-800'
+                <td className="px-4 py-3 font-sans">
+                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                    order.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
                   }`}>{order.status.toUpperCase()}</span>
                 </td>
               </tr>
@@ -125,49 +115,41 @@ function OrdersTable({ orders }) {
 
 function BeamsTable({ beams }) {
   if (beams.length === 0) {
-    return <div className="bg-white rounded-lg border p-8 text-center text-gray-500">No beams found. Create sample beams in the database.</div>;
+    return <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-gray-500">No beams found.</div>;
   }
 
   return (
-    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-      <table className="w-full">
-        <thead className="bg-slate-50">
+    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 border-b border-slate-200">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Beam #</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Length</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Used</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Remaining</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assigned Loom</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Beam #</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Article</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Set Length</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Used Cloth Length</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Remaining</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Assigned Loom</th>
+            <th className="px-4 py-3 font-semibold text-gray-700">Status</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-200">
+        <tbody className="divide-y divide-slate-100 font-mono text-xs">
           {beams.map((beam) => (
             <tr key={beam._id} className="hover:bg-slate-50">
-              <td className="px-6 py-4 font-mono font-bold">{beam.beam_number}</td>
-              <td className="px-6 py-4 font-mono">{beam.total_length}m</td>
-              <td className="px-6 py-4 font-mono">{beam.used_length}m</td>
-              <td className="px-6 py-4 font-mono">{beam.remaining_length}m</td>
-              <td className="px-6 py-4">
-                <span className={`px-3 py-1 rounded-full text-xs ${
-                  beam.status === 'available' ? 'bg-green-100 text-green-800' :
-                  beam.status === 'in_use' ? 'bg-blue-100 text-blue-800' :
-                  'bg-gray-100 text-gray-800'
+              <td className="px-4 py-3 font-bold text-blue-600">{beam.beam_number}</td>
+              <td className="px-4 py-3 font-sans font-medium text-gray-800">{beam.article}</td>
+              <td className="px-4 py-3 font-bold">{beam.total_length} m</td>
+              <td className="px-4 py-3 font-bold text-emerald-600">{beam.used_length} m</td>
+              <td className="px-4 py-3 text-gray-600">{beam.remaining_length} m</td>
+              <td className="px-4 py-3 font-bold text-blue-800">{beam.assigned_loom || beam.assigned_loom_id?.loom_number || 'N/A'}</td>
+              <td className="px-4 py-3 font-sans">
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  beam.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
                 }`}>{beam.status.toUpperCase()}</span>
               </td>
-              <td className="px-6 py-4">{beam.assigned_loom_id?.loom_number || 'N/A'}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function WarpTracking() {
-  return (
-    <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
-      <p className="text-gray-600">Warp tracking feature - Coming soon</p>
     </div>
   );
 }

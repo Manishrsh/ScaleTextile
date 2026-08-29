@@ -9,7 +9,7 @@ router.use(authenticateUser);
 // Get all groups for a factory
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
 
     const groups = await LoomGroup.find({ factory_id: factoryId })
       .populate('assigned_employee_id', 'name employee_id')
@@ -44,7 +44,7 @@ router.get('/:id', async (req, res) => {
 // Create new group (Admin only)
 router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
     const { name, description, assigned_employee_id, assigned_employee_name } = req.body;
 
     // Check if group name already exists
@@ -57,11 +57,13 @@ router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) =>
       name,
       factory_id: factoryId,
       description,
-      assigned_employee_id,
+      assigned_employee_id: assigned_employee_id || null,
       assigned_employee_name
     });
 
-    const populatedGroup = await group.populate('assigned_employee_id', 'name employee_id');
+    const populatedGroup = await LoomGroup.findById(group._id)
+      .populate('assigned_employee_id', 'name employee_id')
+      .populate('looms', 'loom_number status efficiency');
 
     res.status(201).json({ group: populatedGroup });
   } catch (error) {
@@ -91,13 +93,12 @@ router.put('/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) 
       }
     }
 
-    if (name) group.name = name;
-    if (description !== undefined) group.description = description;
-    if (assigned_employee_id !== undefined) group.assigned_employee_id = assigned_employee_id;
-    if (assigned_employee_name !== undefined) group.assigned_employee_name = assigned_employee_name;
-    group.updated_at = new Date();
-
-    await group.save();
+    await LoomGroup.findByIdAndUpdate(req.params.id, {
+      name,
+      description,
+      assigned_employee_id: assigned_employee_id || null,
+      assigned_employee_name
+    });
 
     const populatedGroup = await LoomGroup.findById(group._id)
       .populate('assigned_employee_id', 'name employee_id')
@@ -152,14 +153,13 @@ router.post('/:groupId/add-loom/:loomId', checkRole(['SaaS Owner', 'Factory Admi
       { $set: { loom_group: null } }
     );
 
-    // Add to this group
-    if (!group.looms.includes(loom._id)) {
-      group.looms.push(loom._id);
+    const loomsArray = Array.isArray(group.looms) ? [...group.looms] : [];
+    if (!loomsArray.some(id => String(id) === String(loom._id))) {
+      loomsArray.push(loom._id);
     }
-    loom.loom_group = group.name;
 
-    await group.save();
-    await loom.save();
+    await LoomGroup.findByIdAndUpdate(group._id, { looms: loomsArray });
+    await Loom.findByIdAndUpdate(loom._id, { loom_group: group.name });
 
     const populatedGroup = await LoomGroup.findById(group._id)
       .populate('assigned_employee_id', 'name employee_id')
@@ -185,12 +185,10 @@ router.post('/:groupId/remove-loom/:loomId', checkRole(['SaaS Owner', 'Factory A
       return res.status(404).json({ error: 'Loom not found' });
     }
 
-    // Remove from group
-    group.looms = group.looms.filter(id => !id.equals(loom._id));
-    loom.loom_group = null;
+    const loomsArray = (Array.isArray(group.looms) ? group.looms : []).filter(id => String(id) !== String(loom._id));
 
-    await group.save();
-    await loom.save();
+    await LoomGroup.findByIdAndUpdate(group._id, { looms: loomsArray });
+    await Loom.findByIdAndUpdate(loom._id, { loom_group: null });
 
     const populatedGroup = await LoomGroup.findById(group._id)
       .populate('assigned_employee_id', 'name employee_id')

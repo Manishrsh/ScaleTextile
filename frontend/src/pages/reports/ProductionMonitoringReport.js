@@ -3,7 +3,7 @@ import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
-function ProductionMonitoringReport({ data, loading }) {
+function ProductionMonitoringReport({ data, loading: parentLoading }) {
   const [filters, setFilters] = useState({
     date: new Date().toISOString().split('T')[0],
     shift: 'all',
@@ -18,22 +18,55 @@ function ProductionMonitoringReport({ data, loading }) {
     totalStops: 0,
     machinesRunning: 0
   });
+  const [fetchedLooms, setFetchedLooms] = useState([]);
+  const [hasFetched, setHasFetched] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const looms = data.looms || [];
+  const initialLooms = data?.looms || [];
+
+  useEffect(() => {
+    const fetchLoomsForDate = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get(
+          `${API_URL}/api/looms?date=${filters.date}&shift=${filters.shift}`,
+          { withCredentials: true }
+        );
+        setFetchedLooms(response.data.looms || []);
+        setHasFetched(true);
+      } catch (err) {
+        console.error('Failed to fetch looms for production report:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchLoomsForDate();
+  }, [filters.date, filters.shift]);
+
+  const looms = hasFetched ? fetchedLooms : initialLooms;
 
   useEffect(() => {
     // Process loom data for display
-    const processed = looms.map((loom, idx) => ({
-      id: loom._id || idx,
-      machine: loom.loom_number,
-      article: loom.article_id?.article_code || 'N/A',
-      status: loom.status,
-      efficiency: (loom.efficiency || 0).toFixed(1),
-      picks: loom.current_picks || 0,
-      fabricLength: ((loom.current_picks || 0) / 170).toFixed(1),
-      weaver: loom.assigned_weaver_id?.name || 'Unassigned',
-      rpm: Math.round(loom.rpm || 0)
-    }));
+    const processed = looms.map((loom, idx) => {
+      const picks = loom.picks || loom.current_picks || 0;
+      const meters = loom.meters !== undefined && loom.meters !== null ? parseFloat(loom.meters) : parseFloat(loom._length || 0);
+      const article = loom.article || loom.article_id?.article_code || 'General';
+      const rpm = Math.round(loom.speed || loom.rpm || 0);
+      const eff = parseFloat(loom.efficiency || 0);
+
+      return {
+        id: loom._id || `m-${loom.machine || idx}`,
+        machine: loom.loom_number || `L-${loom.machine}`,
+        article,
+        status: loom.status || (rpm > 0 ? 'running' : 'stopped'),
+        efficiency: eff.toFixed(1),
+        picks,
+        fabricLength: meters > 0 ? meters.toFixed(1) : (picks / 170).toFixed(1),
+        weaver: loom.assigned_weaver || loom.assigned_weaver_id?.name || 'Unassigned',
+        rpm
+      };
+    });
 
     // Apply filters
     const filtered = processed.filter(item => {
@@ -45,17 +78,18 @@ function ProductionMonitoringReport({ data, loading }) {
 
     // Calculate statistics
     const totalPicks = filtered.reduce((sum, l) => sum + l.picks, 0);
+    const totalFabricSum = filtered.reduce((sum, l) => sum + parseFloat(l.fabricLength || 0), 0);
     const avgEfficiency = filtered.length > 0 
       ? (filtered.reduce((sum, l) => sum + parseFloat(l.efficiency), 0) / filtered.length).toFixed(1)
-      : 0;
-    const machinesRunning = filtered.filter(l => l.status === 'running').length;
+      : '0.0';
+    const machinesRunning = filtered.filter(l => l.status === 'running' || l.rpm > 0).length;
 
     setStats({
       totalPicks,
-      totalFabric: (totalPicks / 170).toFixed(1),
+      totalFabric: totalFabricSum.toFixed(1),
       avgEfficiency,
       totalRuns: filtered.length,
-      totalStops: filtered.filter(l => l.status === 'stopped').length,
+      totalStops: filtered.filter(l => l.status === 'stopped' && l.rpm === 0).length,
       machinesRunning
     });
   }, [looms, filters]);
@@ -87,13 +121,13 @@ function ProductionMonitoringReport({ data, loading }) {
     a.click();
   };
 
-  if (loading) return <LoadingSpinner />;
+  if (parentLoading || loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <h3 className="text-sm font-bold text-gray-700 mb-4">FILTERS</h3>
+      <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
@@ -101,7 +135,7 @@ function ProductionMonitoringReport({ data, loading }) {
               type="date"
               value={filters.date}
               onChange={(e) => setFilters({...filters, date: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
           <div>
@@ -109,7 +143,7 @@ function ProductionMonitoringReport({ data, loading }) {
             <select
               value={filters.shift}
               onChange={(e) => setFilters({...filters, shift: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             >
               <option value="all">All Shifts</option>
               <option value="A">Shift A</option>
@@ -122,18 +156,17 @@ function ProductionMonitoringReport({ data, loading }) {
             <select
               value={filters.status}
               onChange={(e) => setFilters({...filters, status: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             >
               <option value="all">All Status</option>
               <option value="running">Running</option>
               <option value="stopped">Stopped</option>
-              <option value="offline">Offline</option>
             </select>
           </div>
           <div className="flex items-end">
             <button
               onClick={exportCSV}
-              className="w-full px-4 py-2 bg-green-600 text-white rounded-md text-sm font-medium hover:bg-green-700"
+              className="w-full px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-semibold hover:bg-emerald-700 shadow-sm"
             >
               Export CSV
             </button>
@@ -144,17 +177,17 @@ function ProductionMonitoringReport({ data, loading }) {
       {/* Summary Stats */}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
         <StatBox label="Total Picks" value={stats.totalPicks.toLocaleString()} />
-        <StatBox label="Fabric (m)" value={stats.totalFabric} />
-        <StatBox label="Avg Efficiency" value={`${stats.avgEfficiency}%`} />
-        <StatBox label="Machines" value={stats.totalRuns} />
-        <StatBox label="Running" value={stats.machinesRunning} color="text-green-600" />
-        <StatBox label="Stopped" value={stats.totalStops} color="text-red-600" />
+        <StatBox label="Fabric (m)" value={`${stats.totalFabric} m`} />
+        <StatBox label="Avg Efficiency" value={`${stats.avgEfficiency}%`} color="text-purple-700" />
+        <StatBox label="Total Machines" value={stats.totalRuns} />
+        <StatBox label="Running" value={stats.machinesRunning} color="text-emerald-600" />
+        <StatBox label="Stopped" value={stats.totalStops} color="text-rose-600" />
       </div>
 
       {/* Report Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full text-left border-collapse">
             <thead className="bg-slate-900 text-white sticky top-0">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-bold">Machine</th>
@@ -164,40 +197,38 @@ function ProductionMonitoringReport({ data, loading }) {
                 <th className="px-4 py-3 text-right text-xs font-bold">Total Picks</th>
                 <th className="px-4 py-3 text-right text-xs font-bold">Fabric (m)</th>
                 <th className="px-4 py-3 text-left text-xs font-bold">Weaver</th>
-                <th className="px-4 py-3 text-center text-xs font-bold">RPM</th>
+                <th className="px-4 py-3 text-center text-xs font-bold">Speed (RPM)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 font-mono text-xs">
               {reportData.length > 0 ? (
                 reportData.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono font-bold text-sm">{item.machine}</td>
-                    <td className="px-4 py-3 text-sm">{item.article}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${
-                        item.status === 'running' ? 'bg-green-100 text-green-800' :
-                        item.status === 'stopped' ? 'bg-red-100 text-red-800' :
-                        'bg-gray-100 text-gray-800'
+                  <tr key={item.id} className="hover:bg-blue-50/50 transition-colors">
+                    <td className="px-4 py-3 font-mono font-bold text-sm text-blue-700">{item.machine}</td>
+                    <td className="px-4 py-3 font-sans font-medium text-gray-800 text-sm">{item.article}</td>
+                    <td className="px-4 py-3 text-center font-sans">
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                        item.status === 'running' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                       }`}>
                         {item.status.toUpperCase()}
                       </span>
                     </td>
                     <td className={`px-4 py-3 text-center font-mono font-bold text-sm ${
-                      parseFloat(item.efficiency) > 95 ? 'bg-green-100' :
-                      parseFloat(item.efficiency) >= 90 ? 'bg-orange-100' :
-                      'bg-red-100'
+                      parseFloat(item.efficiency) > 85 ? 'bg-emerald-100/70 text-emerald-900' :
+                      parseFloat(item.efficiency) >= 70 ? 'bg-amber-100/70 text-amber-900' :
+                      'bg-rose-100/70 text-rose-900'
                     }`}>
                       {item.efficiency}%
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-sm">{item.picks.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right font-mono text-sm">{item.fabricLength}</td>
-                    <td className="px-4 py-3 text-sm">{item.weaver}</td>
-                    <td className="px-4 py-3 text-center font-mono text-sm">{item.rpm}</td>
+                    <td className="px-4 py-3 text-right font-mono text-sm font-bold">{item.picks.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right font-mono text-sm font-bold text-emerald-700">{item.fabricLength} m</td>
+                    <td className="px-4 py-3 text-sm font-sans">{item.weaver}</td>
+                    <td className="px-4 py-3 text-center font-mono text-sm font-bold">{item.rpm}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="8" className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan="8" className="px-4 py-8 text-center text-gray-500 font-medium font-sans">
                     No data available for selected filters
                   </td>
                 </tr>
@@ -212,8 +243,8 @@ function ProductionMonitoringReport({ data, loading }) {
 
 function StatBox({ label, value, color = 'text-slate-600' }) {
   return (
-    <div className="bg-white rounded-lg border border-slate-200 p-3">
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
+    <div className="bg-white rounded-lg border border-slate-200 p-3 shadow-xs">
+      <p className="text-xs text-gray-500 mb-1 font-medium">{label}</p>
       <p className={`text-2xl font-bold font-mono ${color}`}>{value}</p>
     </div>
   );

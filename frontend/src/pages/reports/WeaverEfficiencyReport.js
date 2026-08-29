@@ -5,161 +5,57 @@ const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 function WeaverEfficiencyReport({ data, loading: parentLoading }) {
   const [filters, setFilters] = useState({
-    weekStart: getWeekStart(new Date()).toISOString().split('T')[0],
+    weekStart: new Date().toISOString().split('T')[0],
     shift: 'all'
   });
-  const [efficiencyData, setEfficiencyData] = useState({});
-  const [error, setError] = useState('');
+  const [weaverList, setWeaverList] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [looms, setLooms] = useState([]);
-  const [loading , setLoading] = useState(true);
-  const [loadingLooms, setLoadingLooms] = useState(true);
-  const [loadingEff, setLoadingEff] = useState(false);
-
-  // Fetch looms if not provided from parent
   useEffect(() => {
-    const fetchLooms = async () => {
+    const fetchWeaverReport = async () => {
+      setLoading(true);
       try {
-        setLoadingLooms(true);
-        const response = await axios.get(`${API_URL}/api/looms`, { withCredentials: true });
-        setLooms(response.data.looms || []);
-      } catch (err) {
-        console.error('Failed to fetch looms:', err);
-        setError('Failed to load loom data');
-      } finally {
-        setLoadingLooms(false);
-      }
-    };
-
-    if (data?.looms && data.looms.length > 0) {
-      setLooms(data.looms);
-      setLoadingLooms(false);
-    } else {
-      fetchLooms();
-    }
-  }, [data?.looms]);
-
-  // Get week start date (Monday)
-  function getWeekStart(date) {
-    const d = new Date(date);
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-    return new Date(d.setDate(diff));
-  }
-
-  // Generate 7 days starting from week start
-  function getDaysOfWeek(startDate) {
-    const start = new Date(startDate);
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(start);
-      d.setDate(d.getDate() + i);
-      days.push(d);
-    }
-    return days;
-  }
-
-  // Get unique weavers from looms (with their IDs)
-  const weaversMap = {};
-  looms.forEach(loom => {
-    if (loom.assigned_weaver_id) {
-      weaversMap[loom.assigned_weaver_id._id] = {
-        name: loom.assigned_weaver_id.name,
-        id: loom.assigned_weaver_id._id
-      };
-    }
-  });
-  const weaverList = Object.values(weaversMap).sort((a, b) => a.name.localeCompare(b.name));
-
-  // Fetch efficiency data for all weavers in the week
-  useEffect(() => {
-    const fetchEfficiencyData = async () => {
-      try {
-        setLoadingEff(true);
-        setError('');
-
-        const startDate = filters.weekStart;
-        const endDate = new Date(filters.weekStart);
-        endDate.setDate(endDate.getDate() + 6);
-        const endDateStr = endDate.toISOString().split('T')[0];
-
-        // Fetch efficiency data for each weaver
-        const efficiencyPromises = weaverList.map(weaver =>
-          axios.get(
-            `${API_URL}/api/transactions/weaver-daily-efficiency?weaver_id=${weaver.id}&startDate=${startDate}&endDate=${endDateStr}`,
-            { withCredentials: true }
-          ).then(res => ({
-            weaverId: weaver.id,
-            data: res.data.daily_efficiency
-          }))
+        const response = await axios.get(
+          `${API_URL}/api/reports/weaver?date=${filters.weekStart}&shift=${filters.shift}`,
+          { withCredentials: true }
         );
-
-        const results = await Promise.all(efficiencyPromises);
-        const efficData = {};
-        results.forEach(result => {
-          efficData[result.weaverId] = result.data;
-        });
-        setEfficiencyData(efficData);
+        const list = response.data.weaver_report || [];
+        setWeaverList(list);
       } catch (err) {
-        console.error('Failed to fetch efficiency data:', err);
-        setError('Failed to load efficiency data: ' + (err.response?.data?.error || err.message));
+        console.error('Failed to fetch weaver report:', err);
       } finally {
-        setLoadingEff(false);
+        setLoading(false);
       }
     };
 
-    if (weaverList.length > 0) {
-      fetchEfficiencyData();
-    }
-  }, [filters.weekStart, weaverList]);
+    fetchWeaverReport();
+  }, [filters]);
 
-  const daysOfWeek = getDaysOfWeek(filters.weekStart);
-  const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const filteredList = filters.shift === 'all' 
+    ? weaverList 
+    : weaverList.filter(w => w.shift === filters.shift);
 
-  // Build efficiency matrix from fetched data
-  const efficiencyMatrix = weaverList.map(weaver => {
-    const dailyData = efficiencyData[weaver.id] || [];
-    const daily = daysOfWeek.map(date => {
-      const dateStr = date.toISOString().split('T')[0];
-      const dayData = dailyData.find(d => d.date === dateStr);
-      return dayData ? parseFloat(dayData.efficiency) : 0;
-    });
-    
-    const weekly = daily.length > 0
-      ? (daily.reduce((a, b) => a + b, 0) / daily.length).toFixed(1)
-      : 0;
-
-    return { weaver: weaver.name, daily, weekly };
-  });
-
-  // Calculate overall stats
-  const allEfficiencies = efficiencyMatrix.flatMap(w => w.daily).filter(e => e > 0);
-  const overallAvg = allEfficiencies.length > 0 
-    ? (allEfficiencies.reduce((a, b) => a + b, 0) / allEfficiencies.length).toFixed(1)
-    : 0;
-  const maxEfficiency = allEfficiencies.length > 0 ? Math.max(...allEfficiencies) : 0;
-  const minEfficiency = allEfficiencies.length > 0 ? Math.min(...allEfficiencies) : 0;
-
-  // Get efficiency color class
-  const getEffColor = (eff) => {
-    if (eff === 0) return 'bg-gray-50 text-gray-400';
-    if (eff >= 95) return 'bg-green-100 text-green-900 font-bold';
-    if (eff >= 90) return 'bg-yellow-100 text-yellow-900 font-bold';
-    if (eff >= 85) return 'bg-orange-100 text-orange-900 font-bold';
-    return 'bg-red-100 text-red-900 font-bold';
-  };
+  const overallAvg = filteredList.length > 0
+    ? (filteredList.reduce((sum, w) => sum + (w.efficiency || 0), 0) / filteredList.length).toFixed(1)
+    : '0.0';
 
   const exportCSV = () => {
-    if (efficiencyMatrix.length === 0) {
+    if (filteredList.length === 0) {
       alert('No data to export');
       return;
     }
 
-    const headers = ['Weaver', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Weekly Avg'];
-    const rows = efficiencyMatrix.map(item => [
-      item.weaver,
-      ...item.daily.map(d => (d > 0 ? d.toFixed(1) : '-')),
-      parseFloat(item.weekly) > 0 ? item.weekly : '-'
+    const headers = ['Weaver Name', 'Employee ID', 'Loom Number', 'Shift', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Stops', 'Run Hours'];
+    const rows = filteredList.map(w => [
+      w.weaver_name || w.name,
+      w.employee_id,
+      w.loom_number,
+      w.shift,
+      `${w.efficiency}%`,
+      w.total_picks,
+      w.total_meters,
+      w.stops,
+      w.run_hours
     ]);
 
     const csv = [headers, ...rows].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
@@ -167,38 +63,25 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `weaver-efficiency-weekly-${filters.weekStart}.csv`;
+    a.download = `weaver-efficiency-${filters.weekStart}.csv`;
     a.click();
   };
 
-  const exportPDF = () => {
-    alert('PDF export - Integration with jsPDF library needed');
-  };
-
-  // Show large spinner only when parent or looms are loading and we have no weaver data yet
-  if ((parentLoading || loadingLooms) && weaverList.length === 0) return <LoadingSpinner />;
+  if (loading || parentLoading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
-      {/* Error Message */}
-      {error && (
-        <div className="bg-red-50 text-red-800 p-4 rounded-lg">
-          {error}
-        </div>
-      )}
-
       {/* Filters */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <h3 className="text-sm font-bold text-gray-700 mb-4">FILTERS</h3>
+      <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
+        <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Week Starting</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input
               type="date"
               value={filters.weekStart}
               onChange={(e) => setFilters({...filters, weekStart: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-              disabled={loading}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
           <div>
@@ -206,8 +89,7 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
             <select
               value={filters.shift}
               onChange={(e) => setFilters({...filters, shift: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-              disabled={loading}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             >
               <option value="all">All Shifts</option>
               <option value="A">Shift A</option>
@@ -216,137 +98,80 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
             </select>
           </div>
           <div />
-          <div className="flex items-end gap-2">
+          <div className="flex items-end">
             <button
               onClick={exportCSV}
-              disabled={loading}
-              className="flex-1 px-4 py-2 bg-green-600 text-white rounded-md text-sm font-medium hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-semibold hover:bg-emerald-700 shadow-sm"
             >
               Export CSV
-            </button>
-            <button
-              onClick={exportPDF}
-              disabled={loading}
-              className="flex-1 px-4 py-2 bg-red-600 text-white rounded-md text-sm font-medium hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Export PDF
             </button>
           </div>
         </div>
       </div>
 
       {/* Week Display Info */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200 p-4">
+      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200 p-4 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs text-gray-600">WEEK OF</p>
+            <p className="text-xs text-gray-600 font-medium">WEAVER PERFORMANCE REPORT</p>
             <p className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
-              {new Date(filters.weekStart).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - {
-                new Date(new Date(filters.weekStart).setDate(new Date(filters.weekStart).getDate() + 6))
-                  .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-              }
+              Active Shifts Summary ({filteredList.length} Weavers)
             </p>
           </div>
           <div className="text-right">
-            <p className="text-xs text-gray-600">OVERALL AVG EFFICIENCY</p>
-            <p className="text-3xl font-bold" style={{ color: 'rgb(29, 78, 216)' }}>{overallAvg}%</p>
+            <p className="text-xs text-gray-600 font-medium">OVERALL AVG EFFICIENCY</p>
+            <p className="text-3xl font-bold font-mono text-emerald-700">{overallAvg}%</p>
           </div>
         </div>
       </div>
 
       {/* Efficiency Grid */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <thead>
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="bg-slate-900 text-white sticky top-0">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold bg-slate-900 text-white sticky left-0 z-10 min-w-[140px]">Weaver</th>
-                {dayNames.map((day, idx) => (
-                  <th key={day} className="px-2 py-3 text-center text-xs font-bold bg-slate-900 text-white whitespace-nowrap">
-                    <div className="text-sm font-bold">{day}</div>
-                    <div className="text-xs text-slate-300">
-                      {daysOfWeek[idx].toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}
-                    </div>
-                  </th>
-                ))}
-                <th className="px-2 py-3 text-center text-xs font-bold bg-slate-900 text-white whitespace-nowrap">
-                  <div className="text-sm font-bold">Weekly</div>
-                  <div className="text-xs text-slate-300">Avg</div>
-                </th>
+                <th className="px-4 py-3 font-semibold">Weaver Name</th>
+                <th className="px-4 py-3 font-semibold">Employee ID</th>
+                <th className="px-4 py-3 font-semibold">Assigned Loom</th>
+                <th className="px-4 py-3 font-semibold text-center">Shift</th>
+                <th className="px-4 py-3 font-semibold text-center">Efficiency %</th>
+                <th className="px-4 py-3 font-semibold text-right">Total Picks</th>
+                <th className="px-4 py-3 font-semibold text-right">Meters (m)</th>
+                <th className="px-4 py-3 font-semibold text-center">Stops</th>
+                <th className="px-4 py-3 font-semibold text-center">Run Hours</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
-              {efficiencyMatrix.length > 0 ? (
-                efficiencyMatrix.map((row, idx) => (
-                  <tr key={row.weaver} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                    <td className="px-4 py-3 font-semibold text-sm border-r border-slate-200 sticky left-0 z-10 bg-inherit">
-                      {row.weaver}
+            <tbody className="divide-y divide-slate-100 font-mono text-xs">
+              {filteredList.length > 0 ? (
+                filteredList.map((w, idx) => (
+                  <tr key={idx} className="hover:bg-blue-50/50 transition-colors">
+                    <td className="px-4 py-3 font-sans font-bold text-gray-800 text-sm">{w.weaver_name || w.name}</td>
+                    <td className="px-4 py-3 text-gray-600">{w.employee_id}</td>
+                    <td className="px-4 py-3 font-bold text-blue-700">{w.loom_number}</td>
+                    <td className="px-4 py-3 text-center font-bold text-blue-800">{w.shift}</td>
+                    <td className={`px-4 py-3 text-center font-bold text-sm ${
+                      w.efficiency > 85 ? 'bg-emerald-100/70 text-emerald-900' :
+                      w.efficiency >= 70 ? 'bg-amber-100/70 text-amber-900' :
+                      'bg-rose-100/70 text-rose-900'
+                    }`}>
+                      {w.efficiency}%
                     </td>
-                    {row.daily.map((efficiency, dayIdx) => (
-                      <td
-                        key={dayIdx}
-                        className={`px-2 py-3 text-center text-sm font-mono ${getEffColor(efficiency)} transition-colors hover:shadow-md`}
-                      >
-                        {efficiency > 0 ? efficiency.toFixed(1) + '%' : '-'}
-                      </td>
-                    ))}
-                    <td className={`px-2 py-3 text-center text-sm font-mono font-bold ${getEffColor(parseFloat(row.weekly))}`}>
-                      {parseFloat(row.weekly) > 0 ? row.weekly + '%' : '-'}
-                    </td>
+                    <td className="px-4 py-3 text-right font-bold">{w.total_picks ? w.total_picks.toLocaleString() : 0}</td>
+                    <td className="px-4 py-3 text-right font-bold text-emerald-700">{w.total_meters || 0} m</td>
+                    <td className="px-4 py-3 text-center font-bold text-rose-600">{w.stops}</td>
+                    <td className="px-4 py-3 text-center font-bold">{w.run_hours} h</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
-                    No weaver data available for selected week
+                  <td colSpan="9" className="px-4 py-8 text-center text-gray-500 font-medium font-sans">
+                    No weaver data available for selected shift
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-
-      {/* Legend & Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-lg border border-slate-200 p-4">
-          <h3 className="text-sm font-bold text-gray-700 mb-3">EFFICIENCY SCALE</h3>
-          <div className="space-y-2">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-green-100 rounded border border-green-300"></div>
-              <span className="text-sm">≥95% - Excellent</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-yellow-100 rounded border border-yellow-300"></div>
-              <span className="text-sm">90-94% - Good</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-orange-100 rounded border border-orange-300"></div>
-              <span className="text-sm">85-89% - Average</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-red-100 rounded border border-red-300"></div>
-              <span className="text-sm">&lt;85% - Needs Attention</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg border border-slate-200 p-4">
-          <h3 className="text-sm font-bold text-gray-700 mb-3">WEEK SUMMARY</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between items-center border-b pb-2">
-              <span className="text-sm text-gray-600">Total Weavers</span>
-              <span className="text-lg font-bold">{weaverList.length}</span>
-            </div>
-            <div className="flex justify-between items-center border-b pb-2">
-              <span className="text-sm text-gray-600">Highest Efficiency</span>
-              <span className="text-lg font-bold text-green-600">{maxEfficiency > 0 ? maxEfficiency.toFixed(1) : '-'}%</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-600">Lowest Efficiency</span>
-              <span className="text-lg font-bold text-red-600">{minEfficiency > 0 ? minEfficiency.toFixed(1) : '-'}%</span>
-            </div>
-          </div>
         </div>
       </div>
     </div>

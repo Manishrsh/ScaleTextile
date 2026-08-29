@@ -2,36 +2,134 @@ const express = require('express');
 const router = express.Router();
 const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
-const LoomLog = require('../models/LoomLog.model');
-const LongStop = require('../models/LongStop.model');
+const rawDataService = require('../services/rawDataService');
 
 router.use(authenticateUser);
 
 // Get all looms
+// Get all looms
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const roleName = req.user.role_id?.name;
-    const { group } = req.query;
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const { group, date, shift, machine, weaver } = req.query;
+    console.log(shift, "shift")
 
-    let query = { factory_id: factoryId };
-    
-    // Weavers see only their assigned loom
-    if (roleName === 'Weaver') {
-      const employeeId = req.user._id;
-      query.assigned_weaver_id = employeeId;
+    if (factoryId) {
+      await rawDataService.syncLoomsTable(factoryId);
     }
 
-    // Filter by group if provided
-    if (group && group !== 'all') {
-      query.loom_group = group;
+
+
+    const shiftConfig = await rawDataService.getshifttime(shift, factoryId);
+
+    const shiftMapping = {
+      A: shiftConfig?.shift_a,
+      B: shiftConfig?.shift_b,
+      C: shiftConfig?.shift_c
+    };
+
+    const selectedShift = shiftMapping[shift];
+
+    console.log(shift, "selectedShift", selectedShift);
+
+    const currentShifts = await rawDataService.getParsedShifts({
+      shift,
+      shift_window: selectedShift,   // { start, end, name } – filter by actual time window
+      date: date || undefined,       // date from query param or latest raw_data row
+      factory_id: factoryId
+    });
+
+    console.log(currentShifts)
+
+
+    let dbLooms = [];
+    if (factoryId) {
+      let query = { factory_id: factoryId };
+      if (group && group !== 'all') {
+        query.loom_group = group;
+      }
+      // Filter by weaver at the DB level when an id/employee_id is passed in
+      if (weaver && weaver !== 'all') {
+        query.assigned_weaver_id = weaver;
+      }
+      dbLooms = await Loom.find(query)
+        .populate('assigned_weaver_id', 'name employee_id')
+        .populate('article_id', 'article_code name')
+        .populate('order_id', 'order_number customer_name');
     }
 
-    const looms = await Loom.find(query)
-      .populate('assigned_weaver_id', 'name employee_id')
-      .populate('article_id', 'article_code name')
-      .populate('order_id', 'order_number customer_name')
-      .sort({ loom_number: 1 });
+    const airconInfo = await rawDataService.getAirconData();
+    const orderData = await rawDataService.getOrderData();
+
+    // Map each machine 01-20
+    const looms = currentShifts.map(s => {
+      const dbLoom = dbLooms.find(dbl => dbl.loom_number === s.loom_number || dbl.loom_number === `L-${s.machine}`);
+      const aircon = airconInfo.aircon.find(a => a.machine === s.machine);
+      const order = orderData.find(o => o.machine === s.machine);
+
+      if (group && group !== 'all' && dbLoom && dbLoom.loom_group !== group) {
+        return null;
+      }
+
+      // If a weaver filter is active, only keep looms whose db record matches
+      // (covers the case where the query param was a name rather than an id)
+      if (weaver && weaver !== 'all') {
+        const weaverMatches =
+          dbLoom?.assigned_weaver_id?._id?.toString() === weaver ||
+          dbLoom?.assigned_weaver_id?.name === weaver ||
+          dbLoom?.assigned_weaver_id?.employee_id === weaver;
+        if (!weaverMatches) return null;
+      }
+
+      // Search Machine: match against loom_number or raw machine number
+      if (machine && machine.trim() !== '') {
+        const needle = machine.trim().toLowerCase();
+        const haystack = `${s.loom_number || ''} ${s.machine || ''}`.toLowerCase();
+        if (!haystack.includes(needle)) return null;
+      }
+
+      return {
+        _id: dbLoom?._id || `m-${s.machine}`,
+        loom_number: s.loom_number,
+        machine: s.machine,
+        serial: s.serial,
+        factory_id: factoryId,
+        status: s.status,
+        rpm: s.speed,
+        speed: s.speed,
+        efficiency: s.efficiency,
+        current_picks: s.picks,
+        picks: s.picks,
+        meters: s.meters,
+        _length: s._length,
+        article: s.article,
+        shift: s.shift,
+        date: s.date,
+        stops: s.stops,
+        warp: s.warp,
+        warptime: s.warptime || 0,
+        warpcmpx: s.warpcmpx || 0,
+        filling: s.filling,
+        fillingtime: s.fillingtime || 0,
+        fillingcmpx: s.fillingcmpx || 0,
+        other: s.other,
+        othertime: s.othertime || 0,
+        othercmpx: s.othercmpx || 0,
+        runningtime: s.runningtime || 0,
+        stopstime: s.stopstime || 0,
+        weavereff: s.weavereff || s.efficiency,
+        running_efficiency: s.running_efficiency || s.efficiency,
+        assigned_weaver: dbLoom?.assigned_weaver_id?.name || 'Unassigned',
+        assigned_weaver_id: dbLoom?.assigned_weaver_id,
+        loom_group: dbLoom?.loom_group || (s.serial <= 5 ? 'Group 1' : s.serial <= 10 ? 'Group 2' : s.serial <= 15 ? 'Group 3' : 'Group 4'),
+        humidity: aircon?.average || 60,
+        setorderlength: order?.setorderlength || 0,
+        actualorderlength: order?.actualorderlength || 0,
+        target_picks: dbLoom?.target_picks || 500000,
+        is_active: true,
+        last_online: new Date()
+      };
+    }).filter(Boolean);
 
     res.json({ looms });
   } catch (error) {
@@ -40,112 +138,135 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Get all loom groups for a factory
+// Get loom groups
 router.get('/groups/list', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-
-    const groups = await Loom.find({ factory_id: factoryId, loom_group: { $ne: null } })
-      .distinct('loom_group')
-      .sort();
-
-    res.json({ groups: groups || [] });
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    let groups = [];
+    if (factoryId) {
+      groups = await Loom.find({ factory_id: factoryId, loom_group: { $ne: null } })
+        .distinct('loom_group')
+        .sort();
+    }
+    if (!groups.length) {
+      groups = ['Group 1', 'Group 2', 'Group 3', 'Group 4'];
+    }
+    res.json({ groups });
   } catch (error) {
     console.error('Get groups error:', error);
     res.status(500).json({ error: 'Failed to fetch loom groups' });
   }
 });
 
-// Get loom detail
+// Get loom detail by id or machine number
 router.get('/:id', async (req, res) => {
   try {
-    const loom = await Loom.findById(req.params.id)
-      .populate('assigned_weaver_id')
-      .populate('article_id')
-      .populate('order_id')
-      .populate('beam_id');
+    const { id } = req.params;
+    let searchMachine = id;
 
-    if (!loom) {
+    // Check if id is ObjectId or string like "L-01" or "01"
+    if (id.startsWith('L-')) {
+      searchMachine = id.replace('L-', '');
+    } else if (id.length > 10) { // Mongoose ObjectId
+      const dbLoom = await Loom.findById(id).populate('assigned_weaver_id');
+      if (dbLoom) {
+        searchMachine = dbLoom.loom_number.replace('L-', '');
+      }
+    }
+
+    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
+
+    if (!machineShifts.length) {
       return res.status(404).json({ error: 'Loom not found' });
     }
 
-    // Get recent logs (last 24 hours)
-    const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const logs = await LoomLog.find({
-      loom_id: loom._id,
-      timestamp: { $gte: last24h }
-    }).sort({ timestamp: 1 }).limit(720); // 2-min intervals = 720 logs per day
+    const current = machineShifts.find(s => s.nr === 'Current') || machineShifts[0];
 
-    res.json({ loom, logs });
+    const airconInfo = await rawDataService.getAirconData();
+    const aircon = airconInfo.aircon.find(a => a.machine === formattedMachine);
+
+    const orderData = await rawDataService.getOrderData();
+    const order = orderData.find(o => o.machine === formattedMachine);
+
+    const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
+
+    const loomDetail = {
+      _id: id,
+      loom_number: current.loom_number,
+      machine: current.machine,
+      serial: current.serial,
+      status: current.status,
+      rpm: current.speed,
+      efficiency: current.efficiency,
+      current_picks: current.picks,
+      picks: current.picks,
+      meters: current.meters,
+      _length: current._length,
+      article: current.article,
+      shift: current.shift,
+      stops: current.stops,
+      warp: current.warp,
+      filling: current.filling,
+      other: current.other,
+      warptime: current.warptime,
+      fillingtime: current.fillingtime,
+      othertime: current.othertime,
+      stopstime: current.stopstime,
+      runningtime: current.runningtime,
+      humidity: aircon?.average || 60,
+      order_info: order || null,
+      history_shifts: machineShifts,
+      long_stops: longStops
+    };
+
+    res.json({ loom: loomDetail, logs: machineShifts });
   } catch (error) {
     console.error('Get loom detail error:', error);
     res.status(500).json({ error: 'Failed to fetch loom details' });
   }
 });
 
-// Get loom timeline (24h)
+// Get loom timeline (shifts history)
 router.get('/:id/timeline', async (req, res) => {
   try {
-    const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    
-    const logs = await LoomLog.find({
-      loom_id: req.params.id,
-      timestamp: { $gte: last24h }
-    }).sort({ timestamp: 1 });
+    const { id } = req.params;
+    let searchMachine = id.replace('L-', '');
+    if (id.length > 10) {
+      const dbLoom = await Loom.findById(id);
+      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
+    }
+    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
 
-    res.json({ timeline: logs });
+    res.json({ timeline: machineShifts });
   } catch (error) {
     console.error('Timeline error:', error);
     res.status(500).json({ error: 'Failed to fetch timeline' });
   }
 });
 
-// Get offline history
-router.get('/:id/offline-history', async (req, res) => {
-  try {
-    const days = parseInt(req.query.days) || 7;
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-
-    const offlineLogs = await LoomLog.find({
-      loom_id: req.params.id,
-      timestamp: { $gte: startDate },
-      status: 'offline'
-    }).sort({ timestamp: -1 });
-
-    res.json({ offline_history: offlineLogs });
-  } catch (error) {
-    console.error('Offline history error:', error);
-    res.status(500).json({ error: 'Failed to fetch offline history' });
-  }
-});
-
 // Get stop reason breakdown
 router.get('/:id/stop-reasons', async (req, res) => {
   try {
-    const days = parseInt(req.query.days) || 7;
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
+    const { id } = req.params;
+    let searchMachine = id.replace('L-', '');
+    if (id.length > 10) {
+      const dbLoom = await Loom.findById(id);
+      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
+    }
+    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
 
-    const stopReasons = await LoomLog.aggregate([
-      {
-        $match: {
-          loom_id: req.params.id,
-          timestamp: { $gte: startDate },
-          status: 'stopped',
-          stop_reason: { $ne: null }
-        }
-      },
-      {
-        $group: {
-          _id: '$stop_reason',
-          count: { $sum: 1 }
-        }
-      },
-      {
-        $sort: { count: -1 }
-      }
-    ]);
+    const totalWarp = machineShifts.reduce((sum, s) => sum + (s.warp || 0), 0);
+    const totalFilling = machineShifts.reduce((sum, s) => sum + (s.filling || 0), 0);
+    const totalOther = machineShifts.reduce((sum, s) => sum + (s.other || 0), 0);
+
+    const stopReasons = [
+      { _id: 'Warp Break', count: totalWarp },
+      { _id: 'Filling Break', count: totalFilling },
+      { _id: 'Other / Mechanical', count: totalOther }
+    ];
 
     res.json({ stop_reasons: stopReasons });
   } catch (error) {
@@ -154,62 +275,33 @@ router.get('/:id/stop-reasons', async (req, res) => {
   }
 });
 
-// Create loom (Admin only)
-router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+// Get long stops
+router.get('/:id/long-stops', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const { loom_number, target_picks } = req.body;
+    const { id } = req.params;
+    let searchMachine = id.replace('L-', '');
+    if (id.length > 10) {
+      const dbLoom = await Loom.findById(id);
+      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
+    }
+    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
 
-    const loom = await Loom.create({
-      loom_number,
-      factory_id: factoryId,
-      target_picks,
-      status: 'offline'
-    });
-
-    res.status(201).json({ loom });
+    res.json({ long_stops: longStops });
   } catch (error) {
-    console.error('Create loom error:', error);
-    res.status(500).json({ error: 'Failed to create loom' });
+    console.error('Long stops error:', error);
+    res.status(500).json({ error: 'Failed to fetch long stops' });
   }
 });
 
 // Update loom
 router.put('/:id', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async (req, res) => {
   try {
-    const loom = await Loom.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true }
-    );
-
-    if (!loom) {
-      return res.status(404).json({ error: 'Loom not found' });
-    }
-
+    const loom = await Loom.findByIdAndUpdate(req.params.id, req.body, { new: true });
     res.json({ loom });
   } catch (error) {
     console.error('Update loom error:', error);
     res.status(500).json({ error: 'Failed to update loom' });
-  }
-});
-
-// Get long stops
-router.get('/:id/long-stops', async (req, res) => {
-  try {
-    const days = parseInt(req.query.days) || 7;
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-
-    const longStops = await LongStop.find({
-      loom_id: req.params.id,
-      start_time: { $gte: startDate }
-    }).sort({ start_time: -1 });
-
-    res.json({ long_stops: longStops });
-  } catch (error) {
-    console.error('Long stops error:', error);
-    res.status(500).json({ error: 'Failed to fetch long stops' });
   }
 });
 

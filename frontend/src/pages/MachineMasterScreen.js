@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { Cpu, Plus, Pencil, Trash, X, Check, Funnel } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -85,7 +86,7 @@ function MachineMasterScreen() {
   };
 
   const handleDelete = async (machine) => {
-    if (window.confirm(`Delete ${machine.loom_number}?`)) {
+    if (window.confirm(`Delete machine ${machine.loom_number}?`)) {
       try {
         setLoading(true);
         await axios.delete(`${API_URL}/api/looms/${machine._id}`, { withCredentials: true });
@@ -100,58 +101,85 @@ function MachineMasterScreen() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Machine Master</h3>
+    <div className="max-w-7xl mx-auto space-y-6">
+      {/* Header Container */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+            <Cpu size={24} weight="duotone" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-slate-800">Machine Master</h3>
+            <p className="text-xs text-slate-500">Configure factory machine inventory, types, location, and group assignments.</p>
+          </div>
+        </div>
+
         <button
-          onClick={() => { setShowForm(true); setEditingMachine(null); setFormData({ loom_number: '', type: 'Automatic', location: '', status: 'active', loom_group: '' }); }}
-          className="px-4 py-2 text-white rounded-md font-medium"
-          style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+          onClick={() => {
+            setShowForm(true);
+            setEditingMachine(null);
+            setFormData({ loom_number: '', type: 'Automatic', location: '', status: 'active', loom_group: '' });
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-sm shadow-blue-600/20 active:scale-[0.99]"
         >
-          Add Machine
+          {showForm ? <X size={18} /> : <Plus size={18} />}
+          <span>{showForm ? 'Cancel' : 'Add Machine'}</span>
         </button>
       </div>
 
-      {/* Group Filter */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="flex items-center gap-4">
-          <label className="block text-sm font-medium text-gray-700">Filter by Group:</label>
+      {/* Filter & Count Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Funnel size={18} className="text-slate-400" />
+          <label className="text-xs font-semibold text-slate-600">Filter by Group:</label>
           <select
             value={selectedGroup}
             onChange={(e) => setSelectedGroup(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-md text-sm"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
           >
             <option value="all">All Groups</option>
             {groups.map((group) => (
               <option key={group} value={group}>{group}</option>
             ))}
           </select>
-          <p className="text-sm text-gray-600 ml-auto">
-            Total Machines: <span className="font-bold">{machines.length}</span>
-          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500">Total Machines:</span>
+          <span className="px-3 py-1 bg-blue-50 text-blue-700 font-bold rounded-full text-xs border border-blue-100">
+            {machines.length}
+          </span>
         </div>
       </div>
 
+      {/* Add / Edit Form Drawer */}
       {showForm && (
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h4 className="text-lg font-bold mb-4">{editingMachine ? 'Edit Machine' : 'Add New Machine'}</h4>
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="bg-blue-50/40 rounded-2xl border border-blue-100 p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-blue-100/60 pb-3">
+            <h4 className="text-sm font-bold text-slate-800">{editingMachine ? 'Edit Machine Details' : 'Add New Machine'}</h4>
+            <button type="button" onClick={() => setShowForm(false)} className="text-slate-400 hover:text-slate-600">
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Machine Number</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Machine Number *</label>
               <input
                 type="text"
                 required
+                placeholder="e.g. L-001"
                 value={formData.loom_number}
                 onChange={(e) => setFormData({...formData, loom_number: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Type</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Type</label>
               <select
                 value={formData.type}
                 onChange={(e) => setFormData({...formData, type: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
               >
                 <option>Automatic</option>
                 <option>Semi-Automatic</option>
@@ -159,20 +187,21 @@ function MachineMasterScreen() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Location</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
               <input
                 type="text"
+                placeholder="e.g. Main Floor - Section A"
                 value={formData.location}
                 onChange={(e) => setFormData({...formData, location: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
               <select
                 value={formData.status}
                 onChange={(e) => setFormData({...formData, status: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
               >
                 <option value="active">Active</option>
                 <option value="maintenance">Maintenance</option>
@@ -180,11 +209,11 @@ function MachineMasterScreen() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Loom Group</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Assign Loom Group</label>
               <select
                 value={formData.loom_group}
                 onChange={(e) => setFormData({...formData, loom_group: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
               >
                 <option value="">None</option>
                 {groups.map((group) => (
@@ -192,59 +221,96 @@ function MachineMasterScreen() {
                 ))}
               </select>
             </div>
-            <div className="md:col-span-2 flex gap-2">
-              <button type="submit" className="px-4 py-2 bg-green-600 text-white rounded-md font-medium">Save</button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 bg-gray-600 text-white rounded-md font-medium">Cancel</button>
-            </div>
-          </form>
-        </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 text-sm font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all disabled:opacity-60"
+            >
+              {loading ? 'Saving...' : 'Save Machine'}
+            </button>
+          </div>
+        </form>
       )}
 
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-slate-50">
+      {/* Machine Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <table className="w-full text-left border-collapse">
+          <thead className="bg-slate-50/80 border-b border-slate-200/80">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Machine Number</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Group</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Location</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Machine Number</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Loom Group</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Type</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Location</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
+              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider text-right w-24">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
+          <tbody className="divide-y divide-slate-100 text-sm">
             {machines.length > 0 ? (
               machines.map((machine) => (
-                <tr key={machine._id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono font-bold">{machine.loom_number}</td>
-                  <td className="px-4 py-3 text-sm">
+                <tr key={machine._id} className="hover:bg-blue-50/20 transition-colors duration-150">
+                  <td className="px-5 py-2.5 font-bold font-mono text-slate-800">{machine.loom_number}</td>
+                  <td className="px-5 py-2.5">
                     {machine.loom_group ? (
-                      <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-medium">{machine.loom_group}</span>
+                      <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200/60 rounded-full text-xs font-semibold">
+                        {machine.loom_group}
+                      </span>
                     ) : (
-                      <span className="text-gray-400 text-xs">-</span>
+                      <span className="text-slate-400 text-xs italic">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm">Automatic</td>
-                  <td className="px-4 py-3 text-sm">Main Floor</td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2 py-1 rounded text-xs ${
-                      machine.status === 'running' ? 'bg-green-100 text-green-800' :
-                      machine.status === 'stopped' ? 'bg-red-100 text-red-800' :
-                      'bg-gray-100 text-gray-800'
-                    }`}>{machine.status.toUpperCase()}</span>
+                  <td className="px-5 py-2.5 text-slate-600">{machine.type || 'Automatic'}</td>
+                  <td className="px-5 py-2.5 text-slate-600">{machine.location || 'Main Floor'}</td>
+                  <td className="px-5 py-2.5">
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                      machine.status === 'running' || machine.status === 'active'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                        : machine.status === 'stopped' || machine.status === 'inactive'
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200/60'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${
+                        machine.status === 'running' || machine.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}></span>
+                      <span>{(machine.status || 'ACTIVE').toUpperCase()}</span>
+                    </span>
                   </td>
-                  <td className="px-4 py-3">
-                    <div className="flex gap-2">
-                      <button onClick={() => handleEdit(machine)} className="text-blue-600 hover:text-blue-800 text-sm">Edit</button>
-                      <button onClick={() => handleDelete(machine)} className="text-red-600 hover:text-red-800 text-sm">Delete</button>
+                  <td className="px-5 py-2.5 text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        title="Edit Machine"
+                        onClick={() => handleEdit(machine)}
+                        className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete Machine"
+                        onClick={() => handleDelete(machine)}
+                        className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                      >
+                        <Trash size={16} />
+                      </button>
                     </div>
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan="6" className="px-4 py-8 text-center text-gray-500">
-                  {loading ? 'Loading...' : 'No machines found'}
+                <td colSpan="6" className="px-5 py-8 text-center text-slate-400 italic">
+                  {loading ? 'Loading machines...' : 'No machines found.'}
                 </td>
               </tr>
             )}
