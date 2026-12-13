@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Cpu, Plus, Pencil, Trash, X, Check, Funnel } from '@phosphor-icons/react';
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
+const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function MachineMasterScreen() {
   const [machines, setMachines] = useState([]);

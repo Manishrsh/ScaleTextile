@@ -2,172 +2,142 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { ShieldCheck, Info, Check } from '@phosphor-icons/react';
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
+const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
-function RolePermissionScreen() {
+function RolePermissionScreen({ canEdit = false }) {
   const [roles, setRoles] = useState([]);
-  const [permissionMenus, setPermissionMenus] = useState([]);
-  const [permissions, setPermissions] = useState({});
+  const [permissions, setPermissions] = useState([]);
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchRoles = async () => {
-      try {
-        const [rolesResponse, permissionsResponse] = await Promise.all([
-          axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true }),
-          axios.get(`${API_URL}/api/settings/permissions`, { withCredentials: true })
-        ]);
-        const rolesData = rolesResponse.data.roles || [];
-        const menuPermissions = (permissionsResponse.data.permissions || []).map((permission) => permission.name);
-        setRoles(rolesData);
-        setPermissionMenus(menuPermissions);
-        
-        // Initialize permissions
-        const perms = {};
-        rolesData.forEach(role => {
-          perms[role._id] = {};
-          menuPermissions.forEach(menu => {
-            perms[role._id][menu] = {
-              canView: role.permissions?.menus?.includes(menu) || false,
-              canEdit: role.permissions?.apis?.includes('*') || false
-            };
-          });
-        });
-        setPermissions(perms);
-        if (rolesData.length > 0 && !selectedRoleId) {
-          setSelectedRoleId(rolesData[0]._id);
-        }
-      } catch (error) {
-        console.error('Failed to fetch roles:', error);
-      }
-    };
-
-    fetchRoles();
+    let isCurrent = true;
+    Promise.all([
+      axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true }),
+      axios.get(`${API_URL}/api/settings/permissions`, { withCredentials: true }),
+    ]).then(([rolesResponse, permissionsResponse]) => {
+      if (!isCurrent) return;
+      const roleList = rolesResponse.data.roles || [];
+      setRoles(roleList);
+      setPermissions(permissionsResponse.data.permissions || []);
+      setSelectedRoleId((current) => current || roleList[0]?._id || '');
+    }).catch((fetchError) => {
+      console.error('Failed to fetch role permissions:', fetchError);
+      if (isCurrent) setError(fetchError.response?.data?.error || 'Unable to load role permissions.');
+    });
+    return () => { isCurrent = false; };
   }, []);
 
-  const handlePermissionChange = (roleId, menu, type) => {
-    setPermissions({
-      ...permissions,
-      [roleId]: {
-        ...permissions[roleId],
-        [menu]: {
-          ...permissions[roleId][menu],
-          [type]: !permissions[roleId][menu][type]
-        }
-      }
-    });
+  const selectedRole = roles.find((role) => String(role._id) === String(selectedRoleId));
+  const selectedCodes = new Set(selectedRole?.permissionCodes || []);
+
+  const togglePermission = (code) => {
+    setRoles((currentRoles) => currentRoles.map((role) => {
+      if (String(role._id) !== String(selectedRoleId)) return role;
+      const currentCodes = new Set(role.permissionCodes || []);
+      if (currentCodes.has(code)) currentCodes.delete(code);
+      else currentCodes.add(code);
+      return { ...role, permissionCodes: [...currentCodes] };
+    }));
   };
 
   const handleSave = async () => {
-    if (!selectedRoleId) return;
+    if (!selectedRole || !canEdit) return;
     setSaving(true);
-
+    setError('');
     try {
-      const rolePermissions = permissions[selectedRoleId] || {};
-      const canEdit = Object.values(rolePermissions).some((permission) => permission.canEdit);
-
       await axios.put(`${API_URL}/api/settings/roles/${selectedRoleId}`, {
-        permissions: {
-          menus: permissionMenus.filter((menu) => rolePermissions[menu]?.canView),
-          apis: canEdit ? ['*'] : []
-        }
+        permissionCodes: selectedRole.permissionCodes || [],
       }, { withCredentials: true });
-      alert('Permissions saved successfully.');
-    } catch (error) {
-      alert(error.response?.data?.error || 'Failed to save permissions.');
+    } catch (saveError) {
+      setError(saveError.response?.data?.error || 'Failed to save permissions.');
     } finally {
       setSaving(false);
     }
   };
 
-  const selectedRole = roles.find((role) => role._id === selectedRoleId);
+  const groupedPermissions = permissions.reduce((groups, permission) => {
+    const category = permission.code.startsWith('menu:') ? 'Navigation' : permission.code.slice(4).split('.')[0];
+    (groups[category] ||= []).push(permission);
+    return groups;
+  }, {});
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+    <main className="mx-auto flex max-w-7xl flex-col gap-6">
+      <header className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-            <ShieldCheck size={24} weight="duotone" />
-          </div>
+          <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600"><ShieldCheck size={24} weight="duotone" /></div>
           <div>
             <h3 className="text-lg font-bold text-slate-800">Role Permissions</h3>
-            <p className="text-xs text-slate-500">Configure menu view and edit permissions for each role.</p>
+            <p className="text-sm leading-relaxed text-slate-500">Assign explicit menu and resource actions to each role.</p>
           </div>
         </div>
-
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-            <span>Select Role:</span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+            <span>Select role</span>
             <select
               value={selectedRoleId}
               onChange={(event) => setSelectedRoleId(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             >
               <option value="">Select a role</option>
               {roles.map((role) => <option key={role._id} value={role._id}>{role.name}</option>)}
             </select>
           </label>
-
           <button
+            type="button"
             onClick={handleSave}
-            disabled={!selectedRoleId || saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-sm shadow-blue-600/20 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={!selectedRole || saving || !canEdit}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check size={16} weight="bold" />
-            <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+            <span>{saving ? 'Saving…' : 'Save changes'}</span>
           </button>
         </div>
-      </div>
+      </header>
+
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {!canEdit && <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">You have read-only access to role grants.</p>}
 
       {selectedRole ? (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50/80 border-b border-slate-200/80">
-              <tr>
-                <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Accessible Menu</th>
-                <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider text-center w-36">View Access</th>
-                <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider text-center w-36">Edit Access</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {permissionMenus.map(menu => (
-                <tr key={menu} className="hover:bg-blue-50/20 transition-colors duration-150">
-                  <td className="px-5 py-2.5 font-semibold text-slate-800">{menu}</td>
-                  <td className="px-5 py-2.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={permissions[selectedRoleId]?.[menu]?.canView || false}
-                      onChange={() => handlePermissionChange(selectedRoleId, menu, 'canView')}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
-                  </td>
-                  <td className="px-5 py-2.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={permissions[selectedRoleId]?.[menu]?.canEdit || false}
-                      onChange={() => handlePermissionChange(selectedRoleId, menu, 'canEdit')}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-col gap-4">
+          {Object.entries(groupedPermissions).map(([category, categoryPermissions]) => (
+            <section key={category} aria-labelledby={`permission-group-${category}`} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <h4 id={`permission-group-${category}`} className="border-b border-slate-200 bg-slate-50 px-5 py-3 text-sm font-semibold capitalize text-slate-800">{category.replaceAll('_', ' ')}</h4>
+              <ul className="divide-y divide-slate-100">
+                {categoryPermissions.map((permission) => (
+                  <li key={permission.code} className="flex items-start justify-between gap-4 px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-800">{permission.description || permission.name}</p>
+                      <code className="text-xs text-slate-500">{permission.code}</code>
+                    </div>
+                    <label className="flex shrink-0 items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={selectedCodes.has(permission.code)}
+                        disabled={!canEdit}
+                        onChange={() => togglePermission(permission.code)}
+                        aria-label={`Grant ${permission.code} to ${selectedRole.name}`}
+                        className="size-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                      />
+                      Granted
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-          Select a role above to view and configure its menu permissions.
-        </div>
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">Select a role to configure its explicit permission grants.</div>
       )}
 
-      <div className="bg-blue-50/60 border border-blue-100 rounded-2xl p-4 flex items-start gap-3">
-        <Info size={20} className="text-blue-600 flex-shrink-0 mt-0.5" weight="duotone" />
-        <p className="text-xs text-slate-600 leading-relaxed">
-          <strong className="text-blue-900">Permission Scope:</strong> <strong>View Access</strong> allows users with this role to navigate to the menu and read data. <strong>Edit Access</strong> grants permission to create, update, and delete entries within that menu.
-        </p>
-      </div>
-    </div>
+      <aside className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-sm leading-relaxed text-slate-700">
+        <Info size={20} className="mt-0.5 shrink-0 text-blue-700" weight="duotone" />
+        <p>Only the checked database grants are edited here. Existing legacy wildcard grants are preserved during migration and are not represented as fabricated per-action grants in this screen.</p>
+      </aside>
+    </main>
   );
 }
 

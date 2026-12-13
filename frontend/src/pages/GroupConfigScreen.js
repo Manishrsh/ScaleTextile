@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Stack, Plus, Pencil, Trash, X, User, Cpu, Check, Info } from '@phosphor-icons/react';
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
+const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function GroupConfigScreen() {
   const [groups, setGroups] = useState([]);

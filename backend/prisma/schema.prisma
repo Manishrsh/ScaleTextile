@@ -308,10 +308,54 @@ model orders {
 }
 
 model permissions {
-  id          Int      @id @default(autoincrement())
-  name        String   @unique @db.VarChar(100)
-  description String?  @default("")
-  is_active   Boolean? @default(true)
+  id          Int               @id @default(autoincrement())
+  name        String            @unique @db.VarChar(100)
+  code        String            @unique @db.VarChar(150)
+  action      String            @default("legacy") @db.VarChar(30)
+  description String?           @default("")
+  is_active   Boolean?          @default(true)
+  roles       role_permissions[]
+  menus       menu_permissions[]
+}
+
+model menus {
+  id              Int               @id @default(autoincrement())
+  code            String            @unique @db.VarChar(120)
+  name            String            @db.VarChar(100)
+  route           String?           @db.VarChar(255)
+  icon_key        String?           @db.VarChar(60)
+  parent_id       Int?
+  sort_order      Int               @default(0)
+  is_active       Boolean           @default(true)
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  parent          menus?            @relation("menu_hierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
+  children        menus[]           @relation("menu_hierarchy")
+  permissions     menu_permissions[]
+
+  @@index([parent_id, sort_order], map: "idx_menus_parent_order")
+  @@index([is_active, sort_order], map: "idx_menus_active_order")
+}
+
+model role_permissions {
+  role_id       Int
+  permission_id Int
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  role          roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@index([permission_id], map: "idx_role_permissions_permission")
+}
+
+model menu_permissions {
+  menu_id       Int
+  permission_id Int
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  menu          menus       @relation(fields: [menu_id], references: [id], onDelete: Cascade)
+  permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([menu_id, permission_id])
+  @@index([permission_id], map: "idx_menu_permissions_permission")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -371,8 +415,10 @@ model roles {
   name        String    @unique @db.VarChar(50)
   permissions Json?     @default("{\"apis\": [], \"menus\": []}")
   description String?
-  created_at  DateTime? @default(now()) @db.Timestamptz(6)
-  users       users[]
+  created_at  DateTime?         @default(now()) @db.Timestamptz(6)
+  is_active   Boolean           @default(true)
+  users             users[]
+  permission_grants role_permissions[]
 }
 
 model settings {

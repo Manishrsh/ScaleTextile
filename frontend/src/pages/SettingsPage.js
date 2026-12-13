@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Pencil, Trash, Check, X, Plus, UserPlus, Clock, SlidersHorizontal, WhatsappLogo, ShieldCheck } from '@phosphor-icons/react';
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
+const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function SettingsPage({ activeTab }) {
   const [settings, setSettings] = useState(null);

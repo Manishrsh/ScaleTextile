@@ -295,7 +295,7 @@ router.get('/:id/long-stops', async (req, res) => {
 });
 
 // Update loom
-router.put('/:id', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async (req, res) => {
+router.put('/:id', checkRole(), async (req, res) => {
   try {
     const loom = await Loom.findByIdAndUpdate(req.params.id, req.body, { new: true });
     res.json({ loom });

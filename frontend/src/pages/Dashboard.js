@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import { buildMenuTree, getCurrentMenuName } from '../lib/navigation';
 import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
   Package, Users, FileText, Gear, SignOut, Bell,
   Target, Warning, AcornIcon, CaretDown, CaretRight, Cpu, Stack,
-  Table, SquaresFour, TextT, Clock, Activity
+  Table, SquaresFour, TextT, Clock, ShieldCheck
 } from '@phosphor-icons/react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -47,54 +48,24 @@ echarts.use([
   CanvasRenderer
 ]);
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
-
-const MENU_PATH_MAP = {
-  'Dashboard': '/dashboard',
-  'Loom Monitoring': '/looms',
-  'Machine Master': '/machine-master',
-  'Machine Group': '/machine-group',
-  'Power Monitoring': '/power',
-  'Long Stop Monitoring': '/long-stops',
-  'H-Plant Monitoring': '/hplant',
-  'Compressor Monitoring': '/compressors',
-  'Analytics': '/analytics',
-  'Production Analytics': '/analytics/production',
-  'Long Stop Analysis': '/analytics/long-stops',
-  'Group Performance': '/analytics/group-performance',
-  'Weaver Analytics': '/analytics/weaver',
-  'Order/Beam/Warp': '/orders',
-  'Transactions': '/transactions',
-  'Employee Management': '/transactions/employees',
-  'Weaver Assignment': '/transactions/weaver-assignment',
-  'Attendance': '/transactions/attendance',
-  'Reports': '/reports',
-  'Production Monitoring Report': '/reports/production',
-  'Weaver Efficiency Report': '/reports/weaver-efficiency',
-  'Shift Production Report': '/reports/shift-production',
-  'Machine Performance Report': '/reports/machine-performance',
-  'Settings': '/settings',
-  'Shift Timings': '/settings/shifts',
-  'Alert Thresholds': '/settings/thresholds',
-  'Users': '/settings/users',
-  'Roles': '/settings/roles',
-  'Role Permissions': '/settings/role-permissions',
-  'WhatsApp Notifications': '/settings/whatsapp'
+const API_URL = process.env.REACT_APP_BACKEND_URL || '';
+const ICONS = {
+  House, Factory, Lightning, Drop, Wind, ChartBar, Package, Users, FileText, Gear,
+  Target, Warning, CaretDown, CaretRight, Cpu, Stack, Table, SquaresFour, TextT,
+  Clock, Bell, ShieldCheck,
 };
-
-const PATH_MENU_MAP = Object.entries(MENU_PATH_MAP).reduce((acc, [menu, path]) => {
-  acc[path] = menu;
-  return acc;
-}, {});
 
 function Dashboard({ user: initialUser }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [user, setUser] = useState(initialUser);
-  const activeMenu = PATH_MENU_MAP[location.pathname] || 'Dashboard';
+  const [menuRecords, setMenuRecords] = useState([]);
+  const [effectivePermissions, setEffectivePermissions] = useState([]);
+  const activeMenu = getCurrentMenuName(menuRecords, location.pathname);
   const [expandedMenus, setExpandedMenus] = useState([]);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
+  const menuItems = buildMenuTree(menuRecords, ICONS, SquaresFour);
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -156,6 +127,23 @@ function Dashboard({ user: initialUser }) {
     }
   }, [activeMenu, user, navigate]);
 
+  useEffect(() => {
+    let isCurrent = true;
+    if (!user) return undefined;
+    axios.get(`${API_URL}/api/settings/navigation`, { withCredentials: true })
+      .then(({ data: response }) => {
+        if (isCurrent) {
+          setMenuRecords(Array.isArray(response.menus) ? response.menus : []);
+          setEffectivePermissions(Array.isArray(response.permissionCodes) ? response.permissionCodes : []);
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to load navigation:', error);
+        if (isCurrent) setMenuRecords([]);
+      });
+    return () => { isCurrent = false; };
+  }, [user]);
+
   const handleLogout = async () => {
     try {
       await axios.post(`${API_URL}/api/auth/logout`, {}, {
@@ -168,43 +156,15 @@ function Dashboard({ user: initialUser }) {
     }
   };
 
-  const menuItems = [
-    { name: 'Dashboard', icon: House },
-    { name: 'Loom Monitoring', icon: Factory },
-    { name: 'Machine Master', icon: Cpu },
-    { name: 'Machine Group', icon: Stack },
-    { name: 'Power Monitoring', icon: Lightning },
-    { name: 'Long Stop Monitoring', icon: Warning },
-    { name: 'H-Plant Monitoring', icon: Drop },
-    { name: 'Compressor Monitoring', icon: Wind },
-    { name: 'Analytics', icon: ChartBar, selectable: false, submenus: ['Production Analytics', 'Long Stop Analysis', 'Group Performance', 'Weaver Analytics'] },
-    { name: 'Order/Beam/Warp', icon: Package },
-    { name: 'Transactions', icon: Users, selectable: false, submenus: ['Employee Management', 'Weaver Assignment', 'Attendance'] },
-    { name: 'Reports', icon: FileText, selectable: false, submenus: ['Production Monitoring Report', 'Weaver Efficiency Report', 'Shift Production Report', 'Machine Performance Report'] },
-    {
-      name: 'Settings',
-      icon: Gear,
-      selectable: false,
-      submenus: ['Machine Master', 'Machine Group', 'Shift Timings', 'Alert Thresholds', 'Users', 'Roles', 'Role Permissions', 'WhatsApp Notifications']
-    }
-  ];
-
-  const userRole = user?.role?.name;
-  const roleMenus = user?.role?.permissions?.menus || [];
-  const allowedMenus = menuItems.filter((item) => {
-    if (userRole === 'SaaS Owner' || userRole === 'Factory Admin') return true;
-    if (roleMenus.includes(item.name)) return true;
-    if (item.submenus && item.submenus.some((sub) => roleMenus.includes(sub))) return true;
-    return false;
-  });
+  const allowedMenus = menuItems.filter((item) => item.route || item.submenus.length > 0);
 
   useEffect(() => {
-    menuItems.forEach((item) => {
-      if (item.submenus && item.submenus.includes(activeMenu)) {
-        setExpandedMenus((current) => (current.includes(item.name) ? current : [...current, item.name]));
-      }
-    });
-  }, [activeMenu]);
+    const activeRecord = menuRecords.find((item) => item.route === location.pathname);
+    const parent = activeRecord?.parent_id
+      ? menuRecords.find((item) => item.id === activeRecord.parent_id)
+      : null;
+    if (parent) setExpandedMenus((current) => current.includes(parent.name) ? current : [...current, parent.name]);
+  }, [menuRecords, location.pathname]);
 
   const toggleMenu = (menuName) => {
     setExpandedMenus((currentMenus) => (
@@ -215,23 +175,18 @@ function Dashboard({ user: initialUser }) {
   };
 
   const handleParentMenuClick = (item) => {
-    const hasSubmenus = item.submenus && item.submenus.length > 0;
-    if (hasSubmenus) {
+    if (item.submenus.length > 0) {
       toggleMenu(item.name);
-      if (!item.submenus.includes(activeMenu)) {
-        const targetSub = item.submenus[0];
-        const path = MENU_PATH_MAP[targetSub] || MENU_PATH_MAP[item.name] || '/dashboard';
-        navigate(path);
+      if (!item.submenus.some((submenu) => submenu.name === activeMenu)) {
+        navigate(item.submenus[0].route || item.route || '/dashboard');
       }
-    } else {
-      const path = MENU_PATH_MAP[item.name] || '/dashboard';
-      navigate(path);
+    } else if (item.route) {
+      navigate(item.route);
     }
   };
 
-  const selectSubmenu = (menuName, submenuName) => {
-    const path = MENU_PATH_MAP[submenuName] || '/dashboard';
-    navigate(path);
+  const selectSubmenu = (menuName, submenu) => {
+    if (submenu.route) navigate(submenu.route);
     setExpandedMenus((currentMenus) => (
       currentMenus.includes(menuName) ? currentMenus : [...currentMenus, menuName]
     ));
@@ -291,7 +246,7 @@ function Dashboard({ user: initialUser }) {
       case 'Roles':
         return <SettingsPage activeTab="roles" />;
       case 'Role Permissions':
-        return <RolePermissionScreen />;
+        return <RolePermissionScreen canEdit={effectivePermissions.includes('api:roles.update') || effectivePermissions.includes('api:*')} />;
       case 'WhatsApp Notifications':
         return <SettingsPage activeTab="whatsapp" />;
       default:
@@ -314,11 +269,10 @@ function Dashboard({ user: initialUser }) {
           <ul className="space-y-1">
             {allowedMenus.map((item) => {
               const Icon = item.icon;
-              const hasSubmenus = item.submenus?.length > 0;
-              const hasActiveSubmenu = item.submenus?.includes(activeMenu);
+              const hasSubmenus = item.submenus.length > 0;
+              const hasActiveSubmenu = item.submenus.some((submenu) => submenu.name === activeMenu);
               const isExpanded = expandedMenus.includes(item.name);
               const isActiveParent = activeMenu === item.name;
-              const isSelectable = item.selectable !== false;
               return (
                 <li key={item.name}>
                   <div
@@ -358,17 +312,17 @@ function Dashboard({ user: initialUser }) {
                   {/* Submenus */}
                   {hasSubmenus && isExpanded && (
                     <ul className="ml-5 mt-1 space-y-1 border-l-2 border-blue-100 pl-3">
-                      {item.submenus.map(submenu => (
-                        <li key={submenu}>
+                      {item.submenus.map((submenu) => (
+                        <li key={submenu.id}>
                           <button
                             onClick={() => selectSubmenu(item.name, submenu)}
                             className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
-                              activeMenu === submenu
+                              activeMenu === submenu.name
                                 ? 'bg-blue-600 text-white font-semibold shadow-sm'
                                 : 'text-slate-600 hover:bg-blue-50 hover:text-blue-800'
                             }`}
                           >
-                            {submenu}
+                            {submenu.name}
                           </button>
                         </li>
                       ))}

@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const db = require('./db');
+const { authenticateUser, authorizeApi } = require('./middleware/auth.middleware');
 
 const authRoutes = require('./routes/auth.routes');
 const dashboardRoutes = require('./routes/dashboard.routes');
@@ -54,18 +55,23 @@ app.get('/health', (req, res) => {
 
 // Routes
 app.use('/api/auth', authRoutes);
-app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/looms', loomRoutes);
-app.use('/api/groups', groupRoutes);
-app.use('/api/power', powerRoutes);
-app.use('/api/hplant', hplantRoutes);
-app.use('/api/compressors', compressorRoutes);
-app.use('/api/analytics', analyticsRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/transactions', transactionRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/settings', settingsRoutes);
-app.use('/api/whatsapp', whatsappRoutes);
+const protectedRoutes = [
+  ['/api/dashboard', dashboardRoutes],
+  ['/api/looms', loomRoutes],
+  ['/api/groups', groupRoutes],
+  ['/api/power', powerRoutes],
+  ['/api/hplant', hplantRoutes],
+  ['/api/compressors', compressorRoutes],
+  ['/api/analytics', analyticsRoutes],
+  ['/api/orders', orderRoutes],
+  ['/api/transactions', transactionRoutes],
+  ['/api/reports', reportRoutes],
+  ['/api/settings', settingsRoutes],
+  ['/api/whatsapp', whatsappRoutes],
+];
+for (const [basePath, routes] of protectedRoutes) {
+  app.use(basePath, authenticateUser, authorizeApi, routes);
+}
 
 // Error handler
 app.use((err, req, res, next) => {
