@@ -42,9 +42,9 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-// Initialize PostgreSQL Schema
+// Connect the Prisma client to the existing PostgreSQL schema.
 db.initSchema()
-  .then(() => console.log('PostgreSQL database connected successfully'))
+  .then(() => console.log('Prisma connected to PostgreSQL successfully'))
   .catch(err => console.error('PostgreSQL connection error:', err));
 
 // Health check

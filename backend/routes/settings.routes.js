@@ -234,7 +234,7 @@ router.get('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res
   }
 });
 
-// Permission options are stored in MongoDB so the frontend never owns this list.
+// Permission options are stored in PostgreSQL so the frontend never owns this list.
 router.get('/permissions', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
   try {
     await Permission.bulkWrite(DEFAULT_MENU_PERMISSIONS.map((name) => ({
@@ -332,11 +332,12 @@ router.put('/users/:user_id/role', checkRole(['SaaS Owner', 'Factory Admin']), a
   try {
     const { role_id } = req.body;
     
-    const user = await User.findOneAndUpdate(
+    let user = await User.findOneAndUpdate(
       { user_id: req.params.user_id },
       { role_id },
       { new: true }
-    ).populate('role_id');
+    );
+    if (user) user = await User.findById(user.id).populate('role_id');
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });

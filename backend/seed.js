@@ -77,12 +77,12 @@ async function seed() {
     console.log(`✓ Created/Updated demo factory: ${factory.name}`);
 
     // --- Clean up old demo data ---
-    await db.query('DELETE FROM beams WHERE factory_id = $1', [factory.id]);
-    await db.query('DELETE FROM looms WHERE factory_id = $1', [factory.id]);
-    await db.query('DELETE FROM orders WHERE factory_id = $1', [factory.id]);
-    await db.query('DELETE FROM articles WHERE factory_id = $1', [factory.id]);
-    await db.query('DELETE FROM users WHERE factory_id = $1 AND email LIKE %demo.com%', [factory.id]).catch(() => {});
-    await db.query('DELETE FROM employees WHERE factory_id = $1', [factory.id]);
+    await Beam.deleteMany({ factory_id: factory.id });
+    await Loom.deleteMany({ factory_id: factory.id });
+    await Order.deleteMany({ factory_id: factory.id });
+    await Article.deleteMany({ factory_id: factory.id });
+    await User.deleteMany({ factory_id: factory.id, email: { contains: 'demo.com' } });
+    await Employee.deleteMany({ factory_id: factory.id });
     console.log('✓ Cleaned up old demo data');
 
     // --- Create Demo Articles ---

@@ -164,10 +164,10 @@ router.get('/:id', async (req, res) => {
     const { id } = req.params;
     let searchMachine = id;
 
-    // Check if id is ObjectId or string like "L-01" or "01"
+    // Accept numeric machine labels, loom numbers, or PostgreSQL row IDs.
     if (id.startsWith('L-')) {
       searchMachine = id.replace('L-', '');
-    } else if (id.length > 10) { // Mongoose ObjectId
+    } else if (/^\d+$/.test(id)) {
       const dbLoom = await Loom.findById(id).populate('assigned_weaver_id');
       if (dbLoom) {
         searchMachine = dbLoom.loom_number.replace('L-', '');
@@ -232,7 +232,7 @@ router.get('/:id/timeline', async (req, res) => {
   try {
     const { id } = req.params;
     let searchMachine = id.replace('L-', '');
-    if (id.length > 10) {
+    if (/^\d+$/.test(id)) {
       const dbLoom = await Loom.findById(id);
       if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
     }
@@ -251,7 +251,7 @@ router.get('/:id/stop-reasons', async (req, res) => {
   try {
     const { id } = req.params;
     let searchMachine = id.replace('L-', '');
-    if (id.length > 10) {
+    if (/^\d+$/.test(id)) {
       const dbLoom = await Loom.findById(id);
       if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
     }
@@ -280,7 +280,7 @@ router.get('/:id/long-stops', async (req, res) => {
   try {
     const { id } = req.params;
     let searchMachine = id.replace('L-', '');
-    if (id.length > 10) {
+    if (/^\d+$/.test(id)) {
       const dbLoom = await Loom.findById(id);
       if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
     }

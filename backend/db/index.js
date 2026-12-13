@@ -1,49 +1,52 @@
-const { Pool } = require('pg');
-const fs = require('fs');
-const path = require('path');
+const path = require('node:path');
+require('dotenv').config({ path: path.resolve(__dirname, '../../.env.development.local'), quiet: true });
+const { PrismaClient } = require('@prisma/client');
 
-// Configure pool from env variables or defaults
-const poolConfig = process.env.DATABASE_URL
-  ? { connectionString: process.env.DATABASE_URL }
-  : {
-      host: process.env.PGHOST || 'localhost',
-      port: process.env.PGPORT || 5432,
-      user: process.env.PGUSER || 'postgres',
-      password: process.env.PGPASSWORD || 'postgres',
-      database: process.env.PGDATABASE || 'scale_textile'
-    };
+function getDatabaseUrl() {
+  const configured = process.env.DATABASE_URL?.trim();
+  if (configured && /^postgres(?:ql)?:\/\//i.test(configured)) {
+    return configured;
+  }
 
-const pool = new Pool(poolConfig);
+  const values = {
+    PGHOST: process.env.PGHOST,
+    PGPORT: process.env.PGPORT,
+    PGUSER: process.env.PGUSER,
+    PGPASSWORD: process.env.PGPASSWORD,
+    PGDATABASE: process.env.PGDATABASE,
+  };
 
-pool.on('error', (err) => {
-  console.error('Unexpected error on idle PostgreSQL client', err);
+  if (configured) {
+    const assignments = configured.matchAll(
+      /(?:^|\s)(PGHOST|PGPORT|PGUSER|PGPASSWORD|PGDATABASE)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g,
+    );
+    for (const [, key, doubleQuoted, singleQuoted, unquoted] of assignments) {
+      values[key] = doubleQuoted ?? singleQuoted ?? unquoted;
+    }
+  }
+
+  if (!values.PGHOST || !values.PGUSER || !values.PGDATABASE) {
+    throw new Error('DATABASE_URL must be a PostgreSQL URL or provide PGHOST, PGUSER, and PGDATABASE.');
+  }
+
+  const credentials = `${encodeURIComponent(values.PGUSER)}${values.PGPASSWORD ? `:${encodeURIComponent(values.PGPASSWORD)}` : ''}`;
+  const port = values.PGPORT || '5432';
+  return `postgresql://${credentials}@${values.PGHOST}:${port}/${encodeURIComponent(values.PGDATABASE)}`;
+}
+
+const prisma = new PrismaClient({
+  datasources: {
+    db: { url: getDatabaseUrl() },
+  },
 });
 
-/**
- * Execute parametric SQL query
- * @param {string} text - SQL Query text
- * @param {Array} params - Parametric query values
- */
-const query = (text, params) => pool.query(text, params);
-
-/**
- * Initialize database schema by running schema.sql
- */
-const initSchema = async () => {
-  try {
-    const schemaPath = path.join(__dirname, '..', 'schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      const sql = fs.readFileSync(schemaPath, 'utf8');
-      await pool.query(sql);
-      console.log('PostgreSQL database schema initialized successfully');
-    }
-  } catch (err) {
-    console.error('Failed to initialize PostgreSQL schema:', err.message);
-  }
-};
+async function initSchema() {
+  await prisma.$connect();
+}
 
 module.exports = {
-  query,
-  pool,
-  initSchema
+  prisma,
+  getDatabaseUrl,
+  initSchema,
+  close: () => prisma.$disconnect(),
 };
