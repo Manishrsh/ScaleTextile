@@ -81,9 +81,16 @@ function GroupPerformanceScreen() {
   };
 
   return (
-    <div className="space-y-6">
+    <section className="analytics-page space-y-5">
+      <div className="analytics-page-intro">
+        <div>
+          <p className="dashboard-eyebrow">Analytics / Groups</p>
+          <h3 className="text-xl font-bold text-slate-900">Group performance</h3>
+          <p className="mt-1 text-sm text-slate-500">Compare efficiency, downtime, and output by machine group.</p>
+        </div>
+      </div>
       {/* Filters */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
+      <div className="analytics-panel p-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
@@ -112,7 +119,7 @@ function GroupPerformanceScreen() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {loading && <div className="col-span-3 text-center py-4">Loading data...</div>}
         {groups.map(group => (
-          <div key={group.name} className="bg-white rounded-lg border border-slate-200 p-4">
+              <div key={group.name} className="analytics-panel p-4">
             <p className="text-sm font-bold mb-2" style={{ color: 'rgb(29, 78, 216)' }}>{group.name}</p>
             <div className="space-y-1">
               <div className="flex justify-between text-xs">
@@ -133,7 +140,7 @@ function GroupPerformanceScreen() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+      <div className="analytics-panel overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-slate-50">
@@ -143,7 +150,7 @@ function GroupPerformanceScreen() {
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Weaver</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Efficiency</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Stops</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-move">Fabric Length</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fabric Length</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -166,16 +173,16 @@ function GroupPerformanceScreen() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>Group Comparison</h3>
+        <div className="analytics-panel p-5">
+          <h3 className="text-lg font-bold mb-4 text-slate-900">Group comparison</h3>
           <ReactEChartsCore echarts={echarts} option={comparisonChart} style={{ height: 300 }} />
         </div>
-        <div className="bg-white rounded-lg border border-slate-200 p-6">
-          <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>Efficiency Heatmap</h3>
+        <div className="analytics-panel p-5">
+          <h3 className="text-lg font-bold mb-4 text-slate-900">Efficiency heatmap</h3>
           <ReactEChartsCore echarts={echarts} option={heatmapChart} style={{ height: 300 }} />
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 

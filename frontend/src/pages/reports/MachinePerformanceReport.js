@@ -140,7 +140,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
   if (parentLoading || loading) return <LoadingSpinner />;
 
   return (
-    <div className="space-y-4">
+    <div className="analytics-page space-y-4">
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>

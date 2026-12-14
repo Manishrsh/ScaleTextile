@@ -367,18 +367,20 @@ function GroupConfigScreen() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={openEditForm}
-                  className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
-                  title="Edit Group"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                 >
-                  <Pencil size={18} />
+                  <Pencil size={15} />
+                  <span>Edit</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleDeleteGroup}
-                  className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
-                  title="Delete Group"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50"
                 >
-                  <Trash size={18} />
+                  <Trash size={15} />
+                  <span>Delete</span>
                 </button>
               </div>
             </div>

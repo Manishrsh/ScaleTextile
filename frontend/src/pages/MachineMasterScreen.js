@@ -289,19 +289,21 @@ function MachineMasterScreen() {
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
-                        title="Edit Machine"
+                        aria-label={`Edit machine ${machine.loom_number}`}
                         onClick={() => handleEdit(machine)}
-                        className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                       >
-                        <Pencil size={16} />
+                        <Pencil size={15} />
+                        <span>Edit</span>
                       </button>
                       <button
                         type="button"
-                        title="Delete Machine"
+                        aria-label={`Delete machine ${machine.loom_number}`}
                         onClick={() => handleDelete(machine)}
-                        className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center shadow-2xs"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50"
                       >
-                        <Trash size={16} />
+                        <Trash size={15} />
+                        <span>Delete</span>
                       </button>
                     </div>
                   </td>
