@@ -70,7 +70,7 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
   if (loading || parentLoading) return <LoadingSpinner />;
 
   return (
-    <div className="space-y-6">
+    <div className="analytics-page space-y-6">
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>

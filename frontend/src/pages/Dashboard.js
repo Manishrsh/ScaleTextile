@@ -255,14 +255,17 @@ function Dashboard({ user: initialUser }) {
   };
 
   return (
-    <div className="flex h-screen bg-[#f3f8fe]">
+    <div className="dashboard-shell flex h-screen bg-[#f3f8fe]">
       {/* Sidebar */}
-      <div className="w-64 bg-white border-r border-slate-200 flex flex-col">
-        <div className="p-6 border-b border-slate-200">
-          <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'rgb(29, 78, 216)' }}>
-            TEXTILE SAAS
-          </h1>
-          <p className="text-xs text-gray-500 mt-1">Factory Monitoring System</p>
+      <aside className="dashboard-sidebar w-64 border-r border-slate-200 flex flex-col">
+        <div className="dashboard-brand p-6 border-b border-slate-200">
+          <div className="flex items-center gap-3">
+            <div className="dashboard-brand-mark" aria-hidden="true">ST</div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight">ScaleTextile</h1>
+              <p className="text-xs mt-1">Factory operations</p>
+            </div>
+          </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-4">
@@ -334,7 +337,7 @@ function Dashboard({ user: initialUser }) {
           </ul>
         </nav>
 
-        <div className="p-4 border-t border-slate-200">
+        <div className="dashboard-user p-4 border-t border-slate-200">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: 'rgb(29, 78, 216)' }}>
               {user?.name?.charAt(0) || 'U'}
@@ -353,20 +356,22 @@ function Dashboard({ user: initialUser }) {
             <span className="text-sm font-medium">Logout</span>
           </button>
         </div>
-      </div>
+      </aside>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-auto">
-        <div className="p-6">
-          <div className="mb-6">
-            <h2 className="text-3xl font-bold tracking-tight" style={{ color: 'rgb(29, 78, 216)' }}>
-              {activeMenu.toUpperCase()}
-            </h2>
-          </div>
+      <main className="dashboard-main flex-1 overflow-auto">
+        <div className="dashboard-main-inner p-6">
+          <header className="dashboard-page-heading mb-6">
+            <div>
+              <p className="dashboard-eyebrow">ScaleTextile / Operations</p>
+              <h2 className="text-2xl font-bold tracking-tight">{activeMenu}</h2>
+            </div>
+            <span className="dashboard-live-status"><span aria-hidden="true" />Live factory data</span>
+          </header>
 
-          {renderContent()}
+          <div className="dashboard-content">{renderContent()}</div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
@@ -395,7 +400,7 @@ function DashboardOverview({ data, loading }) {
   const longStopsData = data.topLongStops || [];
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="dashboard-overview space-y-6 pb-6">
       {/* ROW 1: KPI CARDS */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Fabric Produced */}
@@ -2162,10 +2167,19 @@ function Analytics({ data, loading }) {
   }
 
   return (
-    <div className="bg-white rounded-lg border border-slate-200 p-6">
-      <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>7-Day Production Analytics</h3>
-      <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 500 }} />
-    </div>
+    <section className="analytics-page space-y-5">
+      <div className="analytics-page-intro">
+        <div>
+          <p className="dashboard-eyebrow">Production / Trends</p>
+          <h3 className="text-xl font-bold text-slate-900">7-day production analytics</h3>
+          <p className="mt-1 text-sm text-slate-500">Compare daily loom output and operating efficiency.</p>
+        </div>
+        <span className="analytics-record-count">{production.length} reporting days</span>
+      </div>
+      <div className="analytics-panel">
+        <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 420, maxWidth: '100%' }} />
+      </div>
+    </section>
   );
 }
 
@@ -2302,9 +2316,16 @@ function WeaverAnalytics() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <section className="analytics-page space-y-5">
+      <div className="analytics-page-intro">
+        <div>
+          <p className="dashboard-eyebrow">Analytics / Workforce</p>
+          <h3 className="text-xl font-bold text-slate-900">Weaver performance</h3>
+          <p className="mt-1 text-sm text-slate-500">Review shift-level output and efficiency for each weaver.</p>
+        </div>
+      </div>
+      <div className="analytics-panel p-5">
+        <div className="analytics-filters grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input type="date" value={filters.date} onChange={(e) => setFilters({...filters, date: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
@@ -2327,7 +2348,7 @@ function WeaverAnalytics() {
       </div>
 
       {selectedWeaver && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-3">
+        <div className="analytics-panel flex items-center gap-3 p-4">
           <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">{selectedWeaver.name.charAt(0)}</div>
           <div><p className="text-sm text-blue-600 font-medium">Assigned Weaver</p><h3 className="text-xl font-bold text-gray-900">{selectedWeaver.name}</h3></div>
           <div className="ml-auto text-right"><p className="text-xs text-gray-500">Employee ID</p><p className="font-mono font-bold">{selectedWeaver.employee_id}</p></div>
@@ -2336,16 +2357,16 @@ function WeaverAnalytics() {
 
       {loading ? <div className="flex justify-center p-12"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div> : (
         <>
-          <div className="bg-white rounded-lg border border-slate-200 p-6">
-            <h3 className="text-lg font-bold mb-4" style={{ color: 'rgb(29, 78, 216)' }}>2-Hour Interval Performance</h3>
+          <div className="analytics-panel p-5">
+            <h3 className="text-lg font-bold mb-4 text-slate-900">2-hour interval performance</h3>
             <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 350 }} />
           </div>
-          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-            <table className="w-full"><thead className="bg-slate-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Interval</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Production (Picks)</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stops</th></tr></thead><tbody className="divide-y divide-slate-200">{data.map((row, idx) => (<tr key={idx} className="hover:bg-slate-50"><td className="px-6 py-4 font-mono font-medium">{row.interval}</td><td className="px-6 py-4"><span className={`px-2 py-1 rounded text-xs font-bold ${row.efficiency >= 90 ? 'bg-green-100 text-green-800' : row.efficiency >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}`}>{row.efficiency}%</span></td><td className="px-6 py-4 font-mono">{row.production.toLocaleString()}</td><td className="px-6 py-4 font-mono">{row.stops}</td></tr>))}</tbody></table>
+          <div className="analytics-panel overflow-hidden">
+            <div className="overflow-x-auto"><table className="w-full"><thead className="bg-slate-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Interval</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Production (Picks)</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stops</th></tr></thead><tbody className="divide-y divide-slate-200">{data.map((row, idx) => (<tr key={idx} className="hover:bg-slate-50"><td className="px-6 py-4 font-mono font-medium">{row.interval}</td><td className="px-6 py-4"><span className={`px-2 py-1 rounded text-xs font-bold ${row.efficiency >= 90 ? 'bg-green-100 text-green-800' : row.efficiency >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}`}>{row.efficiency}%</span></td><td className="px-6 py-4 font-mono">{row.production.toLocaleString()}</td><td className="px-6 py-4 font-mono">{row.stops}</td></tr>))}</tbody></table></div>
           </div>
         </>
       )}
-    </div>
+    </section>
   );
 }
 
