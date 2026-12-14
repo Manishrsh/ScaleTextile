@@ -6,7 +6,7 @@ A comprehensive multi-factory Textile Monitoring SaaS platform built with **Node
 ## Tech Stack
 - **Backend**: Node.js + Express.js
 - **Frontend**: React with React Router
-- **Database**: MongoDB
+- **Database**: PostgreSQL with Prisma Client
 - **Authentication**: JWT with httpOnly cookies + Google OAuth (Emergent-managed)
 - **Icons**: Phosphor Icons
 - **Charts**: Ready for ECharts/Recharts integration
@@ -118,8 +118,7 @@ A comprehensive multi-factory Textile Monitoring SaaS platform built with **Node
 ### Environment Variables
 Backend (.env):
 ```
-MONGO_URL=mongodb://localhost:27017
-DB_NAME=test_database
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE
 PORT=8001
 NODE_ENV=production
 ```
@@ -132,7 +131,7 @@ REACT_APP_BACKEND_URL=https://loom-hub.preview.emergentagent.com
 ### Services Running
 - Backend: Node.js Express on port 8001
 - Frontend: React on port 3000
-- MongoDB: localhost:27017
+- PostgreSQL: configured with DATABASE_URL
 
 ### Seed Data
 - 4 Roles created (SaaS Owner, Factory Admin, Supervisor, Weaver)
@@ -243,7 +242,8 @@ REACT_APP_BACKEND_URL=https://loom-hub.preview.emergentagent.com
 ├── backend/
 │   ├── server.js (Express app)
 │   ├── seed.js (Database seeding)
-│   ├── models/ (19 MongoDB models)
+│   ├── models/ (PostgreSQL-backed data models)
+│   ├── prisma/schema.prisma (introspected PostgreSQL schema)
 │   ├── routes/ (12 API route files)
 │   └── middleware/ (Auth middleware)
 ├── frontend/
@@ -261,7 +261,7 @@ REACT_APP_BACKEND_URL=https://loom-hub.preview.emergentagent.com
 ## Credentials & Access
 - **Frontend URL**: https://loom-hub.preview.emergentagent.com
 - **Test User**: Create via registration or use demo@textile.com
-- **MongoDB**: Pre-configured with seed data
+- **PostgreSQL**: Existing database schema and seed scripts are in backend/
 - **Google OAuth**: Configured with Emergent Auth
 
 ## Documentation

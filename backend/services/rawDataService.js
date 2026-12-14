@@ -1,6 +1,6 @@
 const RawData = require('../models/RawData.model');
 const Loom = require('../models/Loom.model');
-const db = require('../db');
+const Settings = require('../models/Settings.model');
 
 
 function parseJSON(val) {
@@ -39,8 +39,7 @@ function formatDate(val) {
 }
 
 async function getLatestDocument() {
-  const res = await db.query('SELECT * FROM raw_data ORDER BY id DESC LIMIT 1');
-  return res.rows[0] ? { ...res.rows[0], _id: res.rows[0].id } : null;
+  return RawData.findOne();
 }
 
 async function getParsedShifts(filters = {}) {
@@ -54,110 +53,25 @@ async function getParsedShifts(filters = {}) {
      */
 
     if (filters.date) {
-      const dStr = String(filters.date).trim();
-      const dClean = dStr.replace(/-/g, '');
-
-      let sql = `
-        SELECT *
-        FROM raw_data
-        WHERE (
-          date = $1
-          OR date = $2
-          OR shifts::text LIKE '%' || $1 || '%'
-          OR shifts::text LIKE '%' || $2 || '%'
-        )
-      `;
-
-      const params = [dStr, dClean];
-
-      /*
-       * If shift window is provided, filter by time also.
-       *
-       * Example:
-       * Shift B = 14:00 to 22:00
-       */
-      if (
-        filters.shift_window &&
-        filters.shift_window.start &&
-        filters.shift_window.end
-      ) {
-        sql += `
-          AND (
-            time >= $3
-            AND time < $4
-          )
-        `;
-
-        params.push(
-          filters.shift_window.start,
-          filters.shift_window.end
-        );
-      }
-
-      sql += `
-        ORDER BY id DESC
-        LIMIT 200
-      `;
-
-      console.log("=================================");
-      console.log("GET PARSED SHIFTS");
-      console.log("Filters:", JSON.stringify(filters, null, 2));
-      console.log("SQL:", sql);
-      console.log("Params:", params);
-      console.log("=================================");
-
-      const res = await db.query(sql, params);
-
-      docs = res.rows.map(r => ({
-        ...r,
-        _id: r.id
-      }));
-
-      console.log("Postgres rows:", docs.length);
-
+      const date = String(filters.date).trim();
+      const compactDate = date.replace(/-/g, '');
+      const exactDateRows = await RawData.find({ date: { $in: [date, compactDate] } }).limit(200);
+      const recentRows = await RawData.find().limit(200);
+      const rowsById = new Map([...exactDateRows, ...recentRows].map((row) => [row.id, row]));
+      docs = [...rowsById.values()]
+        .filter((row) => row.date === date || row.date === compactDate || JSON.stringify(row.shifts || []).includes(date) || JSON.stringify(row.shifts || []).includes(compactDate))
+        .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || (row.time >= filters.shift_window.start && row.time < filters.shift_window.end))
+        .sort((a, b) => b.id - a.id)
+        .slice(0, 200);
     } else if (filters.start_date || filters.end_date) {
-
-      const start = filters.start_date
-        ? String(filters.start_date)
-        : '1970-01-01';
-
-      const end = filters.end_date
-        ? String(filters.end_date)
-        : '2099-12-31';
-
-      const sql = `
-        SELECT *
-        FROM raw_data
-        WHERE (
-          date >= $1
-          AND date <= $2
-        )
-        OR date = ''
-        OR date IS NULL
-        ORDER BY id DESC
-        LIMIT 200
-      `;
-
-      const res = await db.query(sql, [start, end]);
-
-      docs = res.rows.map(r => ({
-        ...r,
-        _id: r.id
-      }));
-
+      const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
+      const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
+      docs = await RawData.find({
+        $or: [{ date: { $gte: start, $lte: end } }, { date: '' }, { date: null }],
+      }).limit(200);
     } else {
-
-      const res = await db.query(`
-        SELECT *
-        FROM raw_data
-        ORDER BY id DESC
-        LIMIT 1
-      `);
-
-      docs = res.rows.map(r => ({
-        ...r,
-        _id: r.id
-      }));
+      const latest = await RawData.find().limit(1);
+      docs = latest;
     }
 
   } catch (err) {
@@ -179,8 +93,6 @@ async function getParsedShifts(filters = {}) {
   let shiftSettings = null;
 
   try {
-    const Settings = require('../models/Settings.model');
-
     const settingsDoc = await Settings.findOne(
       filters.factory_id
         ? { factory_id: filters.factory_id }
@@ -774,15 +686,9 @@ async function getParsedShifts(filters = {}) {
 
 async function getshifttime(shift, factory_id) {
   try {
-    let sql = `SELECT shift_timings FROM settings ORDER BY id DESC LIMIT 1`;
-    let params = [];
-    if (factory_id) {
-      sql = `SELECT shift_timings FROM settings WHERE factory_id = $1 ORDER BY id DESC LIMIT 1`;
-      params = [factory_id];
-    }
-    const result = await db.query(sql, params);
-    if (result.rows[0]?.shift_timings) {
-      return result.rows[0].shift_timings;
+    const settings = await Settings.findOne(factory_id ? { factory_id } : {});
+    if (settings?.shift_timings) {
+      return settings.shift_timings;
     }
     return {
       shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
@@ -848,78 +754,16 @@ async function getLongStopsData(filters = {}) {
      */
 
     if (filters.date) {
-      const dStr = String(filters.date).trim();
-      const dClean = dStr.replace(/-/g, '');
-
-      const sql = `
-        SELECT *
-        FROM raw_data
-        WHERE (
-          date = $1
-          OR date = $2
-          OR long_stops::text LIKE '%' || $1 || '%'
-          OR long_stops::text LIKE '%' || $2 || '%'
-        )
-        AND long_stops IS NOT NULL AND long_stops::text != '[]' AND long_stops::text != '' AND long_stops::text != 'null'
-        ORDER BY id DESC
-        LIMIT 50
-      `;
-
-      const res = await db.query(sql, [
-        dStr,
-        dClean
-      ]);
-
-      docs = res.rows.map(row => ({
-        ...row,
-        _id: row.id
-      }));
-
-      /*
-       * If no rows found with long_stops data,
-       * fetch date rows anyway.
-       */
-      if (!docs.length) {
-        const fallbackSql = `
-          SELECT *
-          FROM raw_data
-          WHERE (
-            date = $1
-            OR date = $2
-            OR long_stops::text LIKE '%' || $1 || '%'
-            OR long_stops::text LIKE '%' || $2 || '%'
-          )
-          ORDER BY id DESC
-          LIMIT 50
-        `;
-
-        const fallbackRes = await db.query(
-          fallbackSql,
-          [dStr, dClean]
-        );
-
-        docs = fallbackRes.rows.map(row => ({
-          ...row,
-          _id: row.id
-        }));
-      }
-
+      const date = String(filters.date).trim();
+      const compactDate = date.replace(/-/g, '');
+      const exactDateRows = await RawData.find({ date: { $in: [date, compactDate] } }).limit(50);
+      const recentRows = await RawData.find().limit(50);
+      const rowsById = new Map([...exactDateRows, ...recentRows].map((row) => [row.id, row]));
+      const candidates = [...rowsById.values()].filter((row) => row.date === date || row.date === compactDate || JSON.stringify(row.long_stops || []).includes(date) || JSON.stringify(row.long_stops || []).includes(compactDate));
+      docs = candidates.filter((row) => parseJSON(row.long_stops).length).sort((a, b) => b.id - a.id).slice(0, 50);
+      if (!docs.length) docs = candidates.sort((a, b) => b.id - a.id).slice(0, 50);
     } else {
-
-      const sql = `
-        SELECT *
-        FROM raw_data
-        WHERE long_stops IS NOT NULL AND long_stops::text != '[]' AND long_stops::text != '' AND long_stops::text != 'null'
-        ORDER BY id DESC
-        LIMIT 50
-      `;
-
-      const res = await db.query(sql);
-
-      docs = res.rows.map(row => ({
-        ...row,
-        _id: row.id
-      }));
+      docs = (await RawData.find().limit(50)).filter((row) => parseJSON(row.long_stops).length);
     }
 
     console.log(

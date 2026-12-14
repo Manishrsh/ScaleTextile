@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
+const { authenticateUser, checkRole, hasExplicitPermission } = require('../middleware/auth.middleware');
 const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const PunchLog = require('../models/PunchLog.model');
@@ -22,7 +22,7 @@ router.get('/employees', async (req, res) => {
 });
 
 // Add employee
-router.post('/employees', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/employees', checkRole(), async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id;
     const employeeData = { ...req.body, factory_id: factoryId };
@@ -36,7 +36,7 @@ router.post('/employees', checkRole(['SaaS Owner', 'Factory Admin']), async (req
 });
 
 // Update employee
-router.put('/employees/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.put('/employees/:id', checkRole(), async (req, res) => {
   try {
     const employee = await Employee.findByIdAndUpdate(
       req.params.id,
@@ -54,7 +54,7 @@ router.put('/employees/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (
 });
 
 // Delete employee
-router.delete('/employees/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.delete('/employees/:id', checkRole(), async (req, res) => {
   try {
     const employee = await Employee.findByIdAndDelete(req.params.id);
     if (!employee) {
@@ -147,25 +147,17 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
 // Get attendance
 router.get('/attendance', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const roleName = req.user.role_id?.name;
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    const canViewAll = await hasExplicitPermission(req.user, 'api:attendance.view_all');
     const date = req.query.date ? new Date(req.query.date) : new Date();
     date.setHours(0, 0, 0, 0);
 
-    let query = {
-      factory_id: factoryId,
-      date: { $gte: date, $lt: new Date(date.getTime() + 24 * 60 * 60 * 1000) }
-    };
-
-    // Weavers see only their own attendance
-    if (roleName === 'Weaver') {
-      const employee = await Employee.findOne({
-        factory_id: factoryId,
-        email: req.user.email
-      });
-      if (employee) {
-        query.employee_id = employee._id;
-      }
+    const query = { date: { $gte: date, $lt: new Date(date.getTime() + 24 * 60 * 60 * 1000) } };
+    if (!canViewAll) {
+      if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view attendance' });
+      query.factory_id = factoryId;
+      const employee = await Employee.findOne({ factory_id: factoryId, email: req.user.email });
+      query.employee_id = employee?._id ?? -1;
     }
 
     const attendance = await Attendance.find(query)
@@ -239,7 +231,7 @@ router.post('/punch', async (req, res) => {
 });
 
 // Weaver-Loom mapping
-router.post('/weaver-loom-mapping', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async (req, res) => {
+router.post('/weaver-loom-mapping', checkRole(), async (req, res) => {
   try {
     const { weaver_id, loom_id } = req.body;
 

@@ -1,46 +1,25 @@
 const UserSession = require('../models/UserSession.model');
 const User = require('../models/User.model');
-const Role = require('../models/Role.model');
+const { prisma } = require('../db');
 
 const authenticateUser = async (req, res, next) => {
   try {
-    // Check for token in cookies first, then Authorization header
-    let token = req.cookies.session_token;
-    
+    let token = req.cookies?.session_token;
     if (!token) {
       const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        token = authHeader.substring(7);
-      }
+      if (authHeader && authHeader.startsWith('Bearer ')) token = authHeader.substring(7);
     }
+    if (!token) return res.status(401).json({ error: 'Authentication required' });
 
-    if (!token) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-
-    // Find session
     const session = await UserSession.findOne({ session_token: token });
-    if (!session) {
-      return res.status(401).json({ error: 'Invalid session' });
-    }
-
-    // Check expiry
-    const now = new Date();
-    const expiresAt = new Date(session.expires_at);
-    if (expiresAt < now) {
+    if (!session) return res.status(401).json({ error: 'Invalid session' });
+    if (new Date(session.expires_at) < new Date()) {
       await UserSession.deleteOne({ _id: session._id });
       return res.status(401).json({ error: 'Session expired' });
     }
 
-    // Find user
-    const user = await User.findOne({ user_id: session.user_id }, { _id: 0 })
-      .populate('role_id');
-    
-    if (!user || !user.is_active) {
-      return res.status(401).json({ error: 'User not found or inactive' });
-    }
-
-    // Attach user to request
+    const user = await User.findOne({ user_id: session.user_id }, { _id: 0 }).populate('role_id');
+    if (!user || !user.is_active) return res.status(401).json({ error: 'User not found or inactive' });
     req.user = user;
     next();
   } catch (error) {
@@ -49,52 +28,77 @@ const authenticateUser = async (req, res, next) => {
   }
 };
 
-const checkRole = (allowedRoles) => {
-  return async (req, res, next) => {
-    try {
-      if (!req.user || !req.user.role_id) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
+function permissionForRequest(req) {
+  const methodActions = { GET: 'view', HEAD: 'view', POST: 'create', PUT: 'update', PATCH: 'update', DELETE: 'delete' };
+  const action = methodActions[req.method] || 'view';
+  const segments = (req.baseUrl || '').split('/').filter(Boolean);
+  let resource = segments[1] || 'settings';
+  const routePath = req.path || '/';
+  if (resource === 'settings') {
+    if (routePath.startsWith('/roles')) resource = 'roles';
+    else if (routePath.startsWith('/users')) resource = 'users';
+    else if (routePath.startsWith('/permissions')) resource = 'permissions';
+    else if (routePath.startsWith('/menus')) resource = 'menus';
+    else if (routePath.startsWith('/audit')) resource = 'audit';
+    else resource = 'settings';
+  }
+  return { resource, action, code: `api:${resource}.${action}` };
+}
 
-      const roleName = req.user.role_id.name;
-      if (!allowedRoles.includes(roleName)) {
-        return res.status(403).json({ error: 'Insufficient permissions' });
-      }
+async function hasPermission(user, permissionCode) {
+  const role = user?.role_id;
+  if (!role || role.is_active === false) return false;
+  const roleId = Number(role.id ?? role._id);
+  if (!Number.isInteger(roleId)) return false;
 
-      next();
-    } catch (error) {
-      console.error('Role check error:', error);
-      res.status(500).json({ error: 'Permission check failed' });
+  const granted = await prisma.role_permissions.findMany({
+    where: { role_id: roleId, permission: { is_active: true } },
+    select: { permission: { select: { code: true } } },
+  });
+  const codes = granted.map(({ permission }) => permission.code);
+  if (codes.includes(permissionCode) || codes.includes('api:*')) return true;
+
+  const legacyApis = Array.isArray(role.permissions?.apis) ? role.permissions.apis : [];
+  const rawCode = permissionCode.startsWith('api:') ? permissionCode.slice(4) : permissionCode;
+  return legacyApis.includes('*') || legacyApis.includes(rawCode);
+}
+
+const checkPermission = (requiredPermission) => async (req, res, next) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    if (!(await hasPermission(req.user, requiredPermission))) {
+      return res.status(403).json({ error: 'Insufficient permissions' });
     }
-  };
+    next();
+  } catch (error) {
+    console.error('Permission check error:', error);
+    res.status(500).json({ error: 'Permission check failed' });
+  }
 };
 
-const checkPermission = (requiredPermission) => {
-  return async (req, res, next) => {
-    try {
-      if (!req.user || !req.user.role_id) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
+async function hasExplicitPermission(user, permissionCode) {
+  const role = user?.role_id;
+  const roleId = Number(role?.id ?? role?._id);
+  if (!Number.isInteger(roleId) || role?.is_active === false) return false;
+  const grant = await prisma.role_permissions.findFirst({
+    where: { role_id: roleId, permission: { code: permissionCode, is_active: true } },
+    select: { role_id: true },
+  });
+  if (grant) return true;
+  const rawCode = permissionCode.startsWith('api:') ? permissionCode.slice(4) : permissionCode;
+  const legacyApis = Array.isArray(role.permissions?.apis) ? role.permissions.apis : [];
+  return legacyApis.includes(rawCode);
+}
 
-      const permissions = req.user.role_id.permissions;
-      if (!permissions || !permissions.apis) {
-        return res.status(403).json({ error: 'No permissions configured' });
-      }
-
-      if (!permissions.apis.includes(requiredPermission)) {
-        return res.status(403).json({ error: 'Insufficient API permissions' });
-      }
-
-      next();
-    } catch (error) {
-      console.error('Permission check error:', error);
-      res.status(500).json({ error: 'Permission check failed' });
-    }
-  };
+const authorizeApi = async (req, res, next) => {
+  if (req.baseUrl === '/api/settings' && req.path === '/navigation') {
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    return next();
+  }
+  const { code } = permissionForRequest(req);
+  return checkPermission(code)(req, res, next);
 };
 
-module.exports = {
-  authenticateUser,
-  checkRole,
-  checkPermission
-};
+const checkRole = () => authorizeApi;
+
+module.exports = { authenticateUser, checkRole, checkPermission, authorizeApi, hasPermission, hasExplicitPermission, permissionForRequest };

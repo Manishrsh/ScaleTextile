@@ -44,7 +44,7 @@ router.get('/', async (req, res) => {
 });
 
 // Create order
-router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/', checkRole(), async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
     const orderData = { ...req.body, factory_id: factoryId };

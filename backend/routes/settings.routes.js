@@ -2,20 +2,14 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
+const { authenticateUser, checkRole, hasExplicitPermission } = require('../middleware/auth.middleware');
 const Settings = require('../models/Settings.model');
 const Role = require('../models/Role.model');
 const User = require('../models/User.model');
-const Permission = require('../models/Permission.model');
 const Factory = require('../models/Factory.model');
+const { prisma } = require('../db');
 
 const generateUserId = () => `user_${crypto.randomBytes(6).toString('hex')}`;
-
-const DEFAULT_MENU_PERMISSIONS = [
-  'Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring',
-  'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions',
-  'Reports', 'Settings'
-];
 
 router.use(authenticateUser);
 
@@ -71,7 +65,7 @@ router.get('/', async (req, res) => {
 });
 
 // Update settings
-router.put('/', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async (req, res) => {
+router.put('/', checkRole(), async (req, res) => {
   try {
     let factoryId = req.user.factory_id?._id || req.user.factory_id;
     if (!factoryId) {
@@ -118,77 +112,107 @@ router.put('/', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async 
   }
 });
 
-const DEFAULT_ROLES = [
-  {
-    name: 'SaaS Owner',
-    description: 'Full system access',
-    permissions: {
-      menus: ['Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring', 'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions', 'Reports', 'Settings', 'Machine Master', 'Machine Group', 'Role Permissions'],
-      apis: ['*']
-    }
-  },
-  {
-    name: 'Factory Admin',
-    description: 'Factory-level admin access',
-    permissions: {
-      menus: ['Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring', 'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions', 'Reports', 'Settings', 'Machine Master', 'Machine Group', 'Role Permissions'],
-      apis: ['*']
-    }
-  },
-  {
-    name: 'Supervisor',
-    description: 'Supervisor access',
-    permissions: {
-      menus: ['Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring', 'Compressor Monitoring', 'Analytics', 'Transactions', 'Reports', 'Machine Master', 'Machine Group'],
-      apis: ['*']
-    }
-  },
-  {
-    name: 'Weaver',
-    description: 'Weaver access - own loom only',
-    permissions: {
-      menus: ['Dashboard', 'Loom Monitoring'],
-      apis: ['dashboard.view', 'looms.view']
-    }
-  }
-];
-
-// Get roles
-router.get('/roles', checkRole(['SaaS Owner', 'Factory Admin', 'Supervisor']), async (req, res) => {
+// Get the existing roles without mutating the database during a read.
+router.get('/roles', checkRole(), async (req, res) => {
   try {
-    for (const defaultRole of DEFAULT_ROLES) {
-      await Role.updateOne(
-        { name: defaultRole.name },
-        { $setOnInsert: defaultRole },
-        { upsert: true }
-      );
-    }
-    const roles = await Role.find().sort({ created_at: 1 });
-    res.json({ roles });
+    const roles = await prisma.roles.findMany({
+      orderBy: { created_at: 'asc' },
+      include: { permission_grants: { include: { permission: { select: { code: true } } } } },
+    });
+    res.json({ roles: roles.map((role) => ({
+      ...role,
+      _id: role.id,
+      permissionCodes: role.permission_grants.map(({ permission }) => permission.code),
+    })) });
   } catch (error) {
     console.error('Get roles error:', error);
     res.status(500).json({ error: 'Failed to fetch roles' });
   }
 });
 
-// Update role permissions & details
-router.put('/roles/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.get('/navigation', async (req, res) => {
   try {
+    const roleId = Number(req.user.role_id?.id ?? req.user.role_id?._id);
+    const grants = await prisma.role_permissions.findMany({
+      where: { role_id: roleId, permission: { is_active: true } },
+      select: { permission: { select: { code: true } } },
+    });
+    const allowedCodes = new Set(grants.map(({ permission }) => permission.code));
+    const legacyMenus = req.user.role_id?.permissions?.menus || [];
+    const menus = await prisma.menus.findMany({
+      where: { is_active: true },
+      orderBy: [{ sort_order: 'asc' }, { id: 'asc' }],
+    });
+    const visibleIds = new Set();
+    for (const menu of menus) {
+      if (allowedCodes.has(`${menu.code}:view`) || legacyMenus.includes(menu.name) || allowedCodes.has('api:*')) {
+        visibleIds.add(menu.id);
+        let parentId = menu.parent_id;
+        while (parentId) {
+          visibleIds.add(parentId);
+          parentId = menus.find((candidate) => candidate.id === parentId)?.parent_id;
+        }
+      }
+    }
+    const legacyApis = req.user.role_id?.permissions?.apis || [];
+    res.json({
+      menus: menus.filter((menu) => visibleIds.has(menu.id)).map((menu) => {
+        const canOpen = allowedCodes.has(`${menu.code}:view`) || legacyMenus.includes(menu.name) || allowedCodes.has('api:*');
+        return canOpen ? menu : { ...menu, route: null };
+      }),
+      permissionCodes: [...new Set([...allowedCodes, ...legacyApis.map((code) => `api:${code}`)])],
+    });
+  } catch (error) {
+    console.error('Get navigation error:', error);
+    res.status(500).json({ error: 'Failed to fetch navigation' });
+  }
+});
+
+// Update role metadata and normalized permissions without rewriting the legacy JSON policy.
+router.put('/roles/:id', checkRole(), async (req, res) => {
+  try {
+    const roleId = Number(req.params.id);
+    if (!Number.isInteger(roleId) || roleId < 1) return res.status(400).json({ error: 'Invalid role id' });
+    const currentRole = await prisma.roles.findUnique({ where: { id: roleId } });
+    if (!currentRole) return res.status(404).json({ error: 'Role not found' });
+
     const updateData = {};
-    if (req.body.name) updateData.name = req.body.name.trim();
-    if (req.body.description !== undefined) updateData.description = req.body.description.trim();
-    if (req.body.permissions) updateData.permissions = req.body.permissions;
-
-    const role = await Role.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true }
-    );
-
-    if (!role) {
-      return res.status(404).json({ error: 'Role not found' });
+    if (req.body.name !== undefined) {
+      if (typeof req.body.name !== 'string' || !req.body.name.trim() || req.body.name.trim().length > 50) {
+        return res.status(400).json({ error: 'Role name must be between 1 and 50 characters' });
+      }
+      updateData.name = req.body.name.trim();
+    }
+    if (req.body.description !== undefined) {
+      if (typeof req.body.description !== 'string' || req.body.description.length > 500) {
+        return res.status(400).json({ error: 'Role description must be 500 characters or fewer' });
+      }
+      updateData.description = req.body.description.trim();
     }
 
+    let role;
+    if (Array.isArray(req.body.permissionCodes)) {
+      if (req.body.permissionCodes.length > 250 || req.body.permissionCodes.some((code) => typeof code !== 'string' || code.length > 150)) {
+        return res.status(400).json({ error: 'Invalid permission list' });
+      }
+      const permissionCodes = [...new Set(req.body.permissionCodes)];
+      const permissions = await prisma.permissions.findMany({
+        where: { code: { in: permissionCodes }, is_active: true },
+        select: { id: true, code: true },
+      });
+      if (permissions.length !== permissionCodes.length) return res.status(400).json({ error: 'Unknown or inactive permission code' });
+      role = await prisma.$transaction(async (tx) => {
+        if (Object.keys(updateData).length) await tx.roles.update({ where: { id: roleId }, data: updateData });
+        await tx.role_permissions.deleteMany({ where: { role_id: roleId } });
+        if (permissions.length) await tx.role_permissions.createMany({
+          data: permissions.map(({ id }) => ({ role_id: roleId, permission_id: id })),
+          skipDuplicates: true,
+        });
+        return tx.roles.findUnique({ where: { id: roleId } });
+      });
+    } else {
+      role = await prisma.roles.update({ where: { id: roleId }, data: updateData });
+    }
     res.json({ role });
   } catch (error) {
     console.error('Update role error:', error);
@@ -197,13 +221,15 @@ router.put('/roles/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req,
 });
 
 // Delete a role
-router.delete('/roles/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.delete('/roles/:id', checkRole(), async (req, res) => {
   try {
     const role = await Role.findById(req.params.id);
     if (!role) {
       return res.status(404).json({ error: 'Role not found' });
     }
 
+    const assignedUsers = await User.countDocuments({ role_id: role._id });
+    if (assignedUsers > 0) return res.status(409).json({ error: 'This role is assigned to users and cannot be deleted' });
     await Role.findByIdAndDelete(req.params.id);
     res.json({ message: 'Role deleted successfully' });
   } catch (error) {
@@ -213,14 +239,14 @@ router.delete('/roles/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (r
 });
 
 // Get users
-router.get('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.get('/users', checkRole(), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const roleName = req.user.role_id?.name;
-
-    let query = {};
-    if (roleName === 'Factory Admin') {
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    const query = {};
+    if (factoryId != null) {
       query.factory_id = factoryId;
+    } else if (!(await hasExplicitPermission(req.user, 'api:users.view_all'))) {
+      return res.status(403).json({ error: 'Factory scope is required to list users' });
     }
 
     const users = await User.find(query, { password: 0, _id: 0 })
@@ -234,20 +260,14 @@ router.get('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res
   }
 });
 
-// Permission options are stored in MongoDB so the frontend never owns this list.
-router.get('/permissions', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+// Available grants are read-only catalog data; reads never seed or repair permissions.
+router.get('/permissions', checkRole(), async (req, res) => {
   try {
-    await Permission.bulkWrite(DEFAULT_MENU_PERMISSIONS.map((name) => ({
-      updateOne: {
-        filter: { name },
-        update: { $setOnInsert: { name, description: `Access to ${name}` } },
-        upsert: true
-      }
-    })));
-
-    const permissions = await Permission.find({ is_active: true })
-      .sort({ name: 1 })
-      .select('name description');
+    const permissions = await prisma.permissions.findMany({
+      where: { is_active: true },
+      orderBy: [{ action: 'asc' }, { code: 'asc' }],
+      select: { id: true, name: true, code: true, action: true, description: true },
+    });
     res.json({ permissions });
   } catch (error) {
     console.error('Get permissions error:', error);
@@ -255,28 +275,207 @@ router.get('/permissions', checkRole(['SaaS Owner', 'Factory Admin']), async (re
   }
 });
 
-// Create a custom role.
-router.post('/roles', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.get('/menus', async (req, res) => {
   try {
-    const { name, description = '', permissions } = req.body;
-    const roleName = typeof name === 'string' ? name.trim() : '';
+    const menus = await prisma.menus.findMany({ orderBy: [{ sort_order: 'asc' }, { id: 'asc' }] });
+    res.json({ menus });
+  } catch (error) {
+    console.error('Get menu catalog error:', error);
+    res.status(500).json({ error: 'Failed to fetch menu catalog' });
+  }
+});
 
-    if (!roleName) {
-      return res.status(400).json({ error: 'Role name is required' });
+router.post('/menus', async (req, res) => {
+  try {
+    const slug = typeof req.body.code === 'string' ? req.body.code.trim().toLowerCase() : '';
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const route = req.body.route ?? null;
+    const iconKey = req.body.icon_key ?? null;
+    const parentId = req.body.parent_id ?? null;
+    const sortOrder = req.body.sort_order ?? 0;
+    if (!/^[a-z0-9]+(?:[_-][a-z0-9]+)*$/.test(slug) || slug.length > 88 || !name || name.length > 100) {
+      return res.status(400).json({ error: 'Menu code and name are required and must be valid' });
     }
-
-    const existingRole = await Role.findOne({ name: roleName });
-    if (existingRole) {
-      return res.status(400).json({ error: 'A role with this name already exists' });
+    if (route !== null && (typeof route !== 'string' || !/^\/[A-Za-z0-9/_-]*$/.test(route) || route.length > 255)) {
+      return res.status(400).json({ error: 'Menu route must be a local path' });
     }
-
-    const menuList = Array.isArray(permissions?.menus) ? permissions.menus : [];
-    const role = await Role.create({
-      name: roleName,
-      description: typeof description === 'string' ? description.trim() : '',
-      permissions: { menus: menuList, apis: permissions?.apis || [] }
+    if (iconKey !== null && (typeof iconKey !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(iconKey) || iconKey.length > 60)) {
+      return res.status(400).json({ error: 'Invalid icon identifier' });
+    }
+    if (parentId !== null && (!Number.isInteger(Number(parentId)) || !(await prisma.menus.findUnique({ where: { id: Number(parentId) } })))) {
+      return res.status(400).json({ error: 'Parent menu does not exist' });
+    }
+    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 10000) return res.status(400).json({ error: 'Invalid menu sort order' });
+    const menuCode = `menu:${slug}`;
+    const permissionCode = `${menuCode}:view`;
+    const menu = await prisma.$transaction(async (tx) => {
+      const created = await tx.menus.create({ data: { code: menuCode, name, route, icon_key: iconKey, parent_id: parentId === null ? null : Number(parentId), sort_order: sortOrder } });
+      const permission = await tx.permissions.upsert({
+        where: { code: permissionCode },
+        create: { name: permissionCode, code: permissionCode, action: 'view', description: `View ${name}` },
+        update: { is_active: true },
+      });
+      await tx.menu_permissions.create({ data: { menu_id: created.id, permission_id: permission.id } });
+      return created;
     });
+    res.status(201).json({ menu });
+  } catch (error) {
+    console.error('Create menu error:', error);
+    res.status(error.code === 'P2002' ? 409 : 500).json({ error: error.code === 'P2002' ? 'Menu code already exists' : 'Failed to create menu' });
+  }
+});
 
+router.put('/menus/:id', async (req, res) => {
+  try {
+    const menuId = Number(req.params.id);
+    if (!Number.isInteger(menuId) || menuId < 1) return res.status(400).json({ error: 'Invalid menu id' });
+    const existing = await prisma.menus.findUnique({ where: { id: menuId } });
+    if (!existing) return res.status(404).json({ error: 'Menu not found' });
+    const data = {};
+    if (req.body.name !== undefined) {
+      if (typeof req.body.name !== 'string' || !req.body.name.trim() || req.body.name.trim().length > 100) return res.status(400).json({ error: 'Invalid menu name' });
+      data.name = req.body.name.trim();
+    }
+    if (req.body.route !== undefined) {
+      if (req.body.route !== null && (typeof req.body.route !== 'string' || !/^\/[A-Za-z0-9/_-]*$/.test(req.body.route) || req.body.route.length > 255)) return res.status(400).json({ error: 'Menu route must be a local path' });
+      data.route = req.body.route;
+    }
+    if (req.body.icon_key !== undefined) {
+      if (req.body.icon_key !== null && (typeof req.body.icon_key !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(req.body.icon_key) || req.body.icon_key.length > 60)) return res.status(400).json({ error: 'Invalid icon identifier' });
+      data.icon_key = req.body.icon_key;
+    }
+    if (req.body.sort_order !== undefined) {
+      if (!Number.isInteger(req.body.sort_order) || req.body.sort_order < 0 || req.body.sort_order > 10000) return res.status(400).json({ error: 'Invalid menu sort order' });
+      data.sort_order = req.body.sort_order;
+    }
+    if (req.body.is_active !== undefined) {
+      if (typeof req.body.is_active !== 'boolean') return res.status(400).json({ error: 'is_active must be boolean' });
+      data.is_active = req.body.is_active;
+    }
+    if (req.body.parent_id !== undefined) {
+      const parentId = req.body.parent_id === null ? null : Number(req.body.parent_id);
+      if (parentId !== null && (!Number.isInteger(parentId) || parentId === menuId)) return res.status(400).json({ error: 'Invalid parent menu' });
+      let current = parentId;
+      while (current !== null) {
+        if (current === menuId) return res.status(400).json({ error: 'Menu hierarchy cannot contain a cycle' });
+        const parent = await prisma.menus.findUnique({ where: { id: current }, select: { id: true, parent_id: true } });
+        if (!parent) return res.status(400).json({ error: 'Parent menu does not exist' });
+        current = parent.parent_id;
+      }
+      data.parent_id = parentId;
+    }
+    const menu = await prisma.menus.update({ where: { id: menuId }, data });
+    res.json({ menu });
+  } catch (error) {
+    console.error('Update menu error:', error);
+    res.status(500).json({ error: 'Failed to update menu' });
+  }
+});
+
+router.delete('/menus/:id', async (req, res) => {
+  try {
+    const menuId = Number(req.params.id);
+    if (!Number.isInteger(menuId) || menuId < 1) return res.status(400).json({ error: 'Invalid menu id' });
+    const menu = await prisma.menus.update({ where: { id: menuId }, data: { is_active: false } });
+    res.json({ menu, message: 'Menu disabled' });
+  } catch (error) {
+    console.error('Disable menu error:', error);
+    res.status(error.code === 'P2025' ? 404 : 500).json({ error: error.code === 'P2025' ? 'Menu not found' : 'Failed to disable menu' });
+  }
+});
+
+router.post('/permissions', async (req, res) => {
+  try {
+    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+    const action = typeof req.body.action === 'string' ? req.body.action.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    if (code.length > 100 || !/^api:[a-z0-9_]+\.(view|create|update|delete|view_all)$/.test(code) || !['view','create','update','delete','view_all'].includes(action)) {
+      return res.status(400).json({ error: 'Permission code or action is invalid' });
+    }
+    if (description.length > 300) return res.status(400).json({ error: 'Description must be 300 characters or fewer' });
+    const permission = await prisma.permissions.create({ data: { name: code, code, action, description, is_active: true } });
+    res.status(201).json({ permission });
+  } catch (error) {
+    console.error('Create permission error:', error);
+    res.status(error.code === 'P2002' ? 409 : 500).json({ error: error.code === 'P2002' ? 'Permission code already exists' : 'Failed to create permission' });
+  }
+});
+
+router.put('/permissions/:id', async (req, res) => {
+  try {
+    const permissionId = Number(req.params.id);
+    if (!Number.isInteger(permissionId) || permissionId < 1) return res.status(400).json({ error: 'Invalid permission id' });
+    const data = {};
+    if (req.body.description !== undefined) {
+      if (typeof req.body.description !== 'string' || req.body.description.length > 300) return res.status(400).json({ error: 'Invalid permission description' });
+      data.description = req.body.description.trim();
+    }
+    if (req.body.is_active !== undefined) {
+      if (typeof req.body.is_active !== 'boolean') return res.status(400).json({ error: 'is_active must be boolean' });
+      data.is_active = req.body.is_active;
+    }
+    const permission = await prisma.permissions.update({ where: { id: permissionId }, data });
+    res.json({ permission });
+  } catch (error) {
+    console.error('Update permission error:', error);
+    res.status(error.code === 'P2025' ? 404 : 500).json({ error: error.code === 'P2025' ? 'Permission not found' : 'Failed to update permission' });
+  }
+});
+
+router.delete('/permissions/:id', async (req, res) => {
+  try {
+    const permissionId = Number(req.params.id);
+    if (!Number.isInteger(permissionId) || permissionId < 1) return res.status(400).json({ error: 'Invalid permission id' });
+    const permission = await prisma.permissions.update({ where: { id: permissionId }, data: { is_active: false } });
+    res.json({ permission, message: 'Permission disabled' });
+  } catch (error) {
+    console.error('Disable permission error:', error);
+    res.status(error.code === 'P2025' ? 404 : 500).json({ error: error.code === 'P2025' ? 'Permission not found' : 'Failed to disable permission' });
+  }
+});
+
+router.get('/audit', async (req, res) => {
+  try {
+    const [roles, permissions, menus, roleGrants, menuGrants, inactiveRoles, inactiveMenus, invalidIcons] = await Promise.all([
+      prisma.roles.count(), prisma.permissions.count(), prisma.menus.count(),
+      prisma.role_permissions.count(), prisma.menu_permissions.count(),
+      prisma.roles.count({ where: { is_active: false } }), prisma.menus.count({ where: { is_active: false } }),
+      prisma.menus.findMany({ where: { icon_key: { not: null } }, select: { id: true, icon_key: true } }),
+    ]);
+    res.json({ counts: { roles, permissions, menus, roleGrants, menuGrants }, inactiveRoles, inactiveMenus,
+      invalidIconIdentifiers: invalidIcons.filter(({ icon_key }) => !/^[A-Za-z][A-Za-z0-9]*$/.test(icon_key)),
+      mode: 'read-only',
+    });
+  } catch (error) {
+    console.error('RBAC audit endpoint error:', error);
+    res.status(500).json({ error: 'Failed to audit RBAC configuration' });
+  }
+});
+
+// Create a role with explicit normalized grants; an omitted grant list grants nothing.
+router.post('/roles', checkRole(), async (req, res) => {
+  try {
+    const roleName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const permissionCodes = req.body.permissionCodes ?? [];
+    if (!roleName || roleName.length > 50) return res.status(400).json({ error: 'Role name must be between 1 and 50 characters' });
+    if (description.length > 500) return res.status(400).json({ error: 'Role description must be 500 characters or fewer' });
+    if (!Array.isArray(permissionCodes) || permissionCodes.length > 250 || permissionCodes.some((code) => typeof code !== 'string' || code.length > 150)) {
+      return res.status(400).json({ error: 'Invalid permission list' });
+    }
+    if (await prisma.roles.findUnique({ where: { name: roleName } })) return res.status(409).json({ error: 'A role with this name already exists' });
+
+    const uniqueCodes = [...new Set(permissionCodes)];
+    const grants = await prisma.permissions.findMany({ where: { code: { in: uniqueCodes }, is_active: true }, select: { id: true, code: true } });
+    if (grants.length !== uniqueCodes.length) return res.status(400).json({ error: 'Unknown or inactive permission code' });
+    const role = await prisma.$transaction(async (tx) => {
+      const created = await tx.roles.create({ data: { name: roleName, description, permissions: { menus: [], apis: [] } } });
+      if (grants.length) await tx.role_permissions.createMany({
+        data: grants.map(({ id }) => ({ role_id: created.id, permission_id: id })),
+        skipDuplicates: true,
+      });
+      return { ...created, _id: created.id, permissionCodes: grants.map(({ code }) => code) };
+    });
     res.status(201).json({ role });
   } catch (error) {
     console.error('Create role error:', error);
@@ -285,16 +484,15 @@ router.post('/roles', checkRole(['SaaS Owner', 'Factory Admin']), async (req, re
 });
 
 // Create a user without replacing the current administrator's login session.
-router.post('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/users', checkRole(), async (req, res) => {
   try {
     const { name, email, password, role_id: roleId } = req.body;
-
-    if (!name?.trim() || !email?.trim() || !password || !roleId) {
-      return res.status(400).json({ error: 'Name, email, password, and role are required' });
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    if (factoryId == null && !(await hasExplicitPermission(req.user, 'api:users.view_all'))) {
+      return res.status(403).json({ error: 'Factory scope is required to create users' });
     }
-
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long' });
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100 || typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== 'string' || password.length < 8 || password.length > 72 || !Number.isInteger(Number(roleId)) || Number(roleId) < 1) {
+      return res.status(400).json({ error: 'Valid name, email, password, and role are required' });
     }
 
     const existingUser = await User.findOne({ email: email.trim().toLowerCase() });
@@ -302,9 +500,9 @@ router.post('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, re
       return res.status(400).json({ error: 'Email already registered' });
     }
 
-    const role = await Role.findById(roleId);
-    if (!role) {
-      return res.status(400).json({ error: 'Selected role does not exist' });
+    const role = await prisma.roles.findUnique({ where: { id: Number(roleId) } });
+    if (!role || !role.is_active) {
+      return res.status(400).json({ error: 'Selected role does not exist or is inactive' });
     }
 
     const user = await User.create({
@@ -312,8 +510,8 @@ router.post('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, re
       name: name.trim(),
       email: email.trim().toLowerCase(),
       password: await bcrypt.hash(password, 10),
-      role_id: role._id,
-      factory_id: req.user.factory_id?._id
+      role_id: role.id,
+      factory_id: factoryId
     });
 
     const userResponse = await User.findById(user._id, { password: 0, _id: 0 })
@@ -327,21 +525,21 @@ router.post('/users', checkRole(['SaaS Owner', 'Factory Admin']), async (req, re
   }
 });
 
-// Update user role
-router.put('/users/:user_id/role', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+// Change a user's assigned role only within the caller's authorized factory scope.
+router.put('/users/:user_id/role', checkRole(), async (req, res) => {
   try {
-    const { role_id } = req.body;
-    
-    const user = await User.findOneAndUpdate(
-      { user_id: req.params.user_id },
-      { role_id },
-      { new: true }
-    ).populate('role_id');
-
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
+    const roleId = Number(req.body.role_id);
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    const canViewAll = await hasExplicitPermission(req.user, 'api:users.view_all');
+    if (!Number.isInteger(roleId) || roleId < 1) return res.status(400).json({ error: 'Valid role_id is required' });
+    if (factoryId == null && !canViewAll) return res.status(403).json({ error: 'Factory scope is required to update users' });
+    const role = await prisma.roles.findUnique({ where: { id: roleId } });
+    if (!role || !role.is_active) return res.status(400).json({ error: 'Selected role does not exist or is inactive' });
+    const userFilter = { user_id: req.params.user_id, ...(canViewAll ? {} : { factory_id: factoryId }) };
+    const targetUser = await User.findOne(userFilter);
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
+    await User.findOneAndUpdate(userFilter, { role_id: roleId });
+    const user = await User.findById(targetUser._id).populate('role_id');
     res.json({ user });
   } catch (error) {
     console.error('Update user role error:', error);

@@ -42,7 +42,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // Create new group (Admin only)
-router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/', checkRole(), async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
     const { name, description, assigned_employee_id, assigned_employee_name } = req.body;
@@ -73,7 +73,7 @@ router.post('/', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) =>
 });
 
 // Update group
-router.put('/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.put('/:id', checkRole(), async (req, res) => {
   try {
     const { name, description, assigned_employee_id, assigned_employee_name } = req.body;
 
@@ -112,7 +112,7 @@ router.put('/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) 
 });
 
 // Delete group
-router.delete('/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.delete('/:id', checkRole(), async (req, res) => {
   try {
     const group = await LoomGroup.findById(req.params.id);
     if (!group) {
@@ -135,7 +135,7 @@ router.delete('/:id', checkRole(['SaaS Owner', 'Factory Admin']), async (req, re
 });
 
 // Add loom to group
-router.post('/:groupId/add-loom/:loomId', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/:groupId/add-loom/:loomId', checkRole(), async (req, res) => {
   try {
     const group = await LoomGroup.findById(req.params.groupId);
     if (!group) {
@@ -173,7 +173,7 @@ router.post('/:groupId/add-loom/:loomId', checkRole(['SaaS Owner', 'Factory Admi
 });
 
 // Remove loom from group
-router.post('/:groupId/remove-loom/:loomId', checkRole(['SaaS Owner', 'Factory Admin']), async (req, res) => {
+router.post('/:groupId/remove-loom/:loomId', checkRole(), async (req, res) => {
   try {
     const group = await LoomGroup.findById(req.params.groupId);
     if (!group) {

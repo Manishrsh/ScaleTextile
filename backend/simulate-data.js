@@ -24,7 +24,7 @@ async function simulateData() {
 
     // Create Looms
     console.log('Creating looms...');
-    await db.query('DELETE FROM looms WHERE factory_id = $1', [factory.id]);
+    await Loom.deleteMany({ factory_id: factory.id });
     const looms = [];
     for (let i = 1; i <= 20; i++) {
       const status = i <= 15 ? 'running' : i <= 18 ? 'stopped' : 'offline';
@@ -45,7 +45,7 @@ async function simulateData() {
 
     // Create Loom Logs (last 24 hours, 2-min intervals)
     console.log('Creating loom logs...');
-    await db.query('DELETE FROM loom_logs WHERE factory_id = $1', [factory.id]);
+    await LoomLog.deleteMany({ factory_id: factory.id });
     const now = Date.now();
 
     for (const loom of looms) {
@@ -71,7 +71,7 @@ async function simulateData() {
 
     // Create Power Logs
     console.log('Creating power logs...');
-    await db.query('DELETE FROM power_logs WHERE factory_id = $1', [factory.id]);
+    await PowerLog.deleteMany({ factory_id: factory.id });
     for (let i = 0; i < 48; i++) { // 24 hours, every 30 min
       const timestamp = new Date(now - i * 30 * 60 * 1000);
       await PowerLog.create({
@@ -89,7 +89,7 @@ async function simulateData() {
 
     // Create Humidity Logs
     console.log('Creating humidity logs...');
-    await db.query('DELETE FROM humidity_logs WHERE factory_id = $1', [factory.id]);
+    await HumidityLog.deleteMany({ factory_id: factory.id });
     for (let i = 0; i < 48; i++) {
       const timestamp = new Date(now - i * 30 * 60 * 1000);
       await HumidityLog.create({
@@ -105,7 +105,7 @@ async function simulateData() {
 
     // Create Compressors
     console.log('Creating compressors...');
-    await db.query('DELETE FROM compressors WHERE factory_id = $1', [factory.id]);
+    await Compressor.deleteMany({ factory_id: factory.id });
     const compressorData = [
       { compressor_number: 'C-01', status: 'running', current_pressure: 7.2, target_pressure: 7.5, runtime_hours: 1240 },
       { compressor_number: 'C-02', status: 'running', current_pressure: 7.4, target_pressure: 7.5, runtime_hours: 980 },
@@ -118,7 +118,7 @@ async function simulateData() {
 
     // Create Employees
     console.log('Creating employees...');
-    await db.query('DELETE FROM employees WHERE factory_id = $1', [factory.id]);
+    await Employee.deleteMany({ factory_id: factory.id });
     for (let i = 1; i <= 25; i++) {
       await Employee.create({
         employee_id: `EMP-${String(i).padStart(4, '0')}`,
@@ -134,7 +134,7 @@ async function simulateData() {
 
     // Create Alerts
     console.log('Creating alerts...');
-    await db.query('DELETE FROM alerts WHERE factory_id = $1', [factory.id]);
+    await Alert.deleteMany({ factory_id: factory.id });
     const alertData = [
       { type: 'machine_offline', severity: 'high', message: 'Loom L-019 has been offline for 30 minutes' },
       { type: 'power_imbalance', severity: 'medium', message: 'Phase Y voltage imbalance detected: 12%' },

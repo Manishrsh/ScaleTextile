@@ -1,0 +1,467 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model alerts {
+  id            Int          @id @default(autoincrement())
+  factory_id    Int
+  type          String       @db.VarChar(50)
+  severity      String?      @default("medium") @db.VarChar(20)
+  message       String
+  loom_id       Int?
+  compressor_id Int?
+  is_resolved   Boolean?     @default(false)
+  resolved_at   DateTime?    @db.Timestamptz(6)
+  created_at    DateTime?    @default(now()) @db.Timestamptz(6)
+  compressors   compressors? @relation(fields: [compressor_id], references: [id], onUpdate: NoAction)
+  factories     factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  looms         looms?       @relation(fields: [loom_id], references: [id], onUpdate: NoAction)
+
+  @@index([factory_id, created_at(sort: Desc)], map: "idx_alerts_factory_ts")
+  @@index([is_resolved], map: "idx_alerts_resolved")
+}
+
+model articles {
+  id             Int       @id @default(autoincrement())
+  article_code   String    @unique @db.VarChar(50)
+  name           String?   @db.VarChar(100)
+  factory_id     Int
+  warp_count     Decimal?  @db.Decimal(10, 2)
+  weft_count     Decimal?  @db.Decimal(10, 2)
+  width          Decimal?  @db.Decimal(10, 2)
+  picks_per_inch Decimal?  @db.Decimal(10, 2)
+  created_at     DateTime? @default(now()) @db.Timestamptz(6)
+  factories      factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  looms          looms[]
+  orders         orders[]
+
+  @@index([article_code], map: "idx_articles_code")
+  @@index([factory_id], map: "idx_articles_factory")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model attendance {
+  id               Int       @id @default(autoincrement())
+  employee_id      Int
+  factory_id       Int
+  date             DateTime  @db.Date
+  punch_in         DateTime? @db.Timestamptz(6)
+  punch_out        DateTime? @db.Timestamptz(6)
+  total_hours      Decimal?  @db.Decimal(5, 2)
+  assigned_loom_id Int?
+  shift            String?   @db.VarChar(5)
+  status           String?   @default("present") @db.VarChar(20)
+  looms            looms?    @relation(fields: [assigned_loom_id], references: [id], onUpdate: NoAction)
+  employees        employees @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  factories        factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([employee_id, date(sort: Desc)], map: "idx_attendance_emp_date")
+  @@index([factory_id, date(sort: Desc)], map: "idx_attendance_factory_date")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model beams {
+  id                                  Int       @id @default(autoincrement())
+  beam_number                         String    @db.VarChar(50)
+  factory_id                          Int
+  order_id                            Int?
+  total_length                        Decimal   @db.Decimal(10, 2)
+  used_length                         Decimal?  @default(0) @db.Decimal(10, 2)
+  remaining_length                    Decimal?  @db.Decimal(10, 2)
+  warp_count                          Decimal?  @db.Decimal(10, 2)
+  status                              String?   @default("available") @db.VarChar(20)
+  assigned_loom_id                    Int?
+  created_at                          DateTime? @default(now()) @db.Timestamptz(6)
+  factories                           factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  orders                              orders?   @relation(fields: [order_id], references: [id], onUpdate: NoAction)
+  looms_beams_assigned_loom_idTolooms looms?    @relation("beams_assigned_loom_idTolooms", fields: [assigned_loom_id], references: [id], onUpdate: NoAction, map: "fk_beams_loom")
+  looms_looms_beam_idTobeams          looms[]   @relation("looms_beam_idTobeams")
+
+  @@unique([factory_id, beam_number], map: "unique_factory_beam")
+  @@index([status], map: "idx_beams_status")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model compressor_logs {
+  id              Int         @id @default(autoincrement())
+  compressor_id   Int
+  factory_id      Int
+  timestamp       DateTime    @default(now()) @db.Timestamptz(6)
+  pressure        Decimal?    @db.Decimal(8, 2)
+  runtime_minutes Int?
+  energy_kwh      Decimal?    @db.Decimal(10, 2)
+  status          String?     @db.VarChar(20)
+  compressors     compressors @relation(fields: [compressor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  factories       factories   @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([compressor_id, timestamp(sort: Desc)], map: "idx_comp_logs_comp_ts")
+  @@index([factory_id, timestamp(sort: Desc)], map: "idx_comp_logs_factory_ts")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model compressors {
+  id                Int               @id @default(autoincrement())
+  compressor_number String            @db.VarChar(50)
+  factory_id        Int
+  status            String?           @default("stopped") @db.VarChar(20)
+  current_pressure  Decimal?          @db.Decimal(8, 2)
+  target_pressure   Decimal?          @db.Decimal(8, 2)
+  runtime_hours     Decimal?          @default(0) @db.Decimal(10, 2)
+  last_maintenance  DateTime?         @db.Timestamptz(6)
+  next_maintenance  DateTime?         @db.Timestamptz(6)
+  is_active         Boolean?          @default(true)
+  created_at        DateTime?         @default(now()) @db.Timestamptz(6)
+  alerts            alerts[]
+  compressor_logs   compressor_logs[]
+  factories         factories         @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  power_logs        power_logs[]
+
+  @@unique([factory_id, compressor_number], map: "unique_factory_compressor")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employees {
+  id          Int           @id @default(autoincrement())
+  employee_id String        @unique @db.VarChar(50)
+  name        String        @db.VarChar(100)
+  factory_id  Int
+  type        String        @db.VarChar(30)
+  phone       String?       @db.VarChar(30)
+  email       String?       @db.VarChar(255)
+  shift       String?       @db.VarChar(10)
+  is_active   Boolean?      @default(true)
+  hired_date  DateTime?     @db.Date
+  created_at  DateTime?     @default(now()) @db.Timestamptz(6)
+  attendance  attendance[]
+  factories   factories     @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  loom_groups loom_groups[]
+  looms       looms[]
+  punch_logs  punch_logs[]
+
+  @@index([employee_id], map: "idx_employees_emp_id")
+  @@index([factory_id], map: "idx_employees_factory")
+}
+
+model factories {
+  id                                Int               @id @default(autoincrement())
+  name                              String            @db.VarChar(100)
+  code                              String            @unique @db.VarChar(50)
+  location                          String?           @db.VarChar(255)
+  owner_id                          Int?
+  total_looms                       Int?              @default(0)
+  total_employees                   Int?              @default(0)
+  is_active                         Boolean?          @default(true)
+  created_at                        DateTime?         @default(now()) @db.Timestamptz(6)
+  alerts                            alerts[]
+  articles                          articles[]
+  attendance                        attendance[]
+  beams                             beams[]
+  compressor_logs                   compressor_logs[]
+  compressors                       compressors[]
+  employees                         employees[]
+  users_factories_owner_idTousers   users?            @relation("factories_owner_idTousers", fields: [owner_id], references: [id], onUpdate: NoAction, map: "fk_factories_owner")
+  humidity_logs                     humidity_logs[]
+  long_stops                        long_stops[]
+  loom_groups                       loom_groups[]
+  loom_logs                         loom_logs[]
+  looms                             looms[]
+  orders                            orders[]
+  power_logs                        power_logs[]
+  punch_logs                        punch_logs[]
+  settings                          settings?
+  users_users_factory_idTofactories users[]           @relation("users_factory_idTofactories")
+
+  @@index([code], map: "idx_factories_code")
+}
+
+model humidity_logs {
+  id          Int       @id @default(autoincrement())
+  factory_id  Int
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  humidity    Decimal   @db.Decimal(5, 2)
+  temperature Decimal   @db.Decimal(5, 2)
+  sensor_id   String?   @db.VarChar(50)
+  location    String?   @db.VarChar(100)
+  factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([factory_id, timestamp(sort: Desc)], map: "idx_humidity_logs_factory_ts")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model long_stops {
+  id               Int       @id @default(autoincrement())
+  loom_id          Int
+  factory_id       Int
+  start_time       DateTime  @db.Timestamptz(6)
+  end_time         DateTime? @db.Timestamptz(6)
+  duration_minutes Int?
+  reason           String?   @db.VarChar(30)
+  shift            String?   @db.VarChar(5)
+  resolved         Boolean?  @default(false)
+  notes            String?
+  factories        factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  looms            looms     @relation(fields: [loom_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([loom_id, start_time(sort: Desc)], map: "idx_long_stops_loom_ts")
+}
+
+model loom_groups {
+  id                     Int        @id @default(autoincrement())
+  name                   String     @db.VarChar(50)
+  factory_id             Int
+  description            String?    @default("")
+  assigned_employee_id   Int?
+  assigned_employee_name String?    @default("") @db.VarChar(100)
+  looms                  Int[]      @default([])
+  created_at             DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime?  @default(now()) @db.Timestamptz(6)
+  employees              employees? @relation(fields: [assigned_employee_id], references: [id], onUpdate: NoAction)
+  factories              factories  @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([factory_id, name], map: "unique_factory_loom_group")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model loom_logs {
+  id          Int       @id @default(autoincrement())
+  loom_id     Int
+  factory_id  Int
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  status      String    @db.VarChar(20)
+  rpm         Int?
+  picks       BigInt?
+  stop_reason String?   @db.VarChar(30)
+  efficiency  Decimal?  @db.Decimal(5, 2)
+  shift       String?   @db.VarChar(5)
+  factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  looms       looms     @relation(fields: [loom_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([factory_id, timestamp(sort: Desc)], map: "idx_loom_logs_factory_ts")
+  @@index([loom_id, timestamp(sort: Desc)], map: "idx_loom_logs_loom_ts")
+  @@index([timestamp(sort: Desc)], map: "idx_loom_logs_ts")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model looms {
+  id                                  Int          @id @default(autoincrement())
+  loom_number                         String       @db.VarChar(50)
+  factory_id                          Int
+  loom_group                          String?      @db.VarChar(50)
+  article_id                          Int?
+  order_id                            Int?
+  beam_id                             Int?
+  assigned_weaver_id                  Int?
+  status                              String?      @default("offline") @db.VarChar(20)
+  rpm                                 Int?         @default(0)
+  efficiency                          Decimal?     @default(0) @db.Decimal(5, 2)
+  current_picks                       BigInt?      @default(0)
+  target_picks                        BigInt?
+  is_active                           Boolean?     @default(true)
+  last_online                         DateTime?    @db.Timestamptz(6)
+  created_at                          DateTime?    @default(now()) @db.Timestamptz(6)
+  alerts                              alerts[]
+  attendance                          attendance[]
+  beams_beams_assigned_loom_idTolooms beams[]      @relation("beams_assigned_loom_idTolooms")
+  long_stops                          long_stops[]
+  loom_logs                           loom_logs[]
+  articles                            articles?    @relation(fields: [article_id], references: [id], onUpdate: NoAction)
+  employees                           employees?   @relation(fields: [assigned_weaver_id], references: [id], onUpdate: NoAction)
+  beams_looms_beam_idTobeams          beams?       @relation("looms_beam_idTobeams", fields: [beam_id], references: [id], onUpdate: NoAction)
+  factories                           factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  orders                              orders?      @relation(fields: [order_id], references: [id], onUpdate: NoAction)
+  power_logs                          power_logs[]
+
+  @@unique([factory_id, loom_number], map: "unique_factory_loom")
+  @@index([factory_id, loom_group], map: "idx_looms_factory_group")
+  @@index([status], map: "idx_looms_status")
+  @@index([assigned_weaver_id], map: "idx_looms_weaver")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model orders {
+  id               Int       @id @default(autoincrement())
+  order_number     String    @unique @db.VarChar(50)
+  factory_id       Int
+  article_id       Int
+  customer_name    String?   @db.VarChar(100)
+  total_length     Decimal   @db.Decimal(10, 2)
+  produced_length  Decimal?  @default(0) @db.Decimal(10, 2)
+  remaining_length Decimal?  @db.Decimal(10, 2)
+  start_date       DateTime? @db.Timestamptz(6)
+  target_date      DateTime? @db.Timestamptz(6)
+  completion_date  DateTime? @db.Timestamptz(6)
+  status           String?   @default("pending") @db.VarChar(20)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  beams            beams[]
+  looms            looms[]
+  articles         articles  @relation(fields: [article_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  factories        factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([factory_id, status], map: "idx_orders_factory_status")
+  @@index([order_number], map: "idx_orders_number")
+}
+
+model permissions {
+  id          Int               @id @default(autoincrement())
+  name        String            @unique @db.VarChar(100)
+  code        String            @unique @db.VarChar(150)
+  action      String            @default("legacy") @db.VarChar(30)
+  description String?           @default("")
+  is_active   Boolean?          @default(true)
+  roles       role_permissions[]
+  menus       menu_permissions[]
+}
+
+model menus {
+  id              Int               @id @default(autoincrement())
+  code            String            @unique @db.VarChar(120)
+  name            String            @db.VarChar(100)
+  route           String?           @db.VarChar(255)
+  icon_key        String?           @db.VarChar(60)
+  parent_id       Int?
+  sort_order      Int               @default(0)
+  is_active       Boolean           @default(true)
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  parent          menus?            @relation("menu_hierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
+  children        menus[]           @relation("menu_hierarchy")
+  permissions     menu_permissions[]
+
+  @@index([parent_id, sort_order], map: "idx_menus_parent_order")
+  @@index([is_active, sort_order], map: "idx_menus_active_order")
+}
+
+model role_permissions {
+  role_id       Int
+  permission_id Int
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  role          roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@index([permission_id], map: "idx_role_permissions_permission")
+}
+
+model menu_permissions {
+  menu_id       Int
+  permission_id Int
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  menu          menus       @relation(fields: [menu_id], references: [id], onDelete: Cascade)
+  permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([menu_id, permission_id])
+  @@index([permission_id], map: "idx_menu_permissions_permission")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model power_logs {
+  id            Int          @id @default(autoincrement())
+  factory_id    Int
+  timestamp     DateTime     @default(now()) @db.Timestamptz(6)
+  phase_r       Json?
+  phase_y       Json?
+  phase_b       Json?
+  frequency     Decimal?     @db.Decimal(6, 2)
+  total_kwh     Decimal?     @db.Decimal(12, 2)
+  loom_id       Int?
+  compressor_id Int?
+  section       String?      @db.VarChar(50)
+  shift         String?      @db.VarChar(5)
+  compressors   compressors? @relation(fields: [compressor_id], references: [id], onUpdate: NoAction)
+  factories     factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  looms         looms?       @relation(fields: [loom_id], references: [id], onUpdate: NoAction)
+
+  @@index([factory_id, timestamp(sort: Desc)], map: "idx_power_logs_factory_ts")
+  @@index([loom_id, timestamp(sort: Desc)], map: "idx_power_logs_loom_ts")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model punch_logs {
+  id          Int       @id @default(autoincrement())
+  employee_id Int
+  factory_id  Int
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  punch_type  String    @db.VarChar(10)
+  device_id   String?   @db.VarChar(50)
+  employees   employees @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([employee_id, timestamp(sort: Desc)], map: "idx_punch_logs_emp_ts")
+}
+
+model raw_data {
+  id         Int       @id @default(autoincrement())
+  aircon     Json?
+  shifts     Json?
+  long_stops Json?
+  wop        Json?
+  order_data Json?
+  date       String?   @db.VarChar(20)
+  time       String?   @db.VarChar(20)
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@unique([date, time], map: "idx_raw_data_date_time_unique")
+  @@index([date, time], map: "idx_raw_data_date_time")
+}
+
+model roles {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique @db.VarChar(50)
+  permissions Json?     @default("{\"apis\": [], \"menus\": []}")
+  description String?
+  created_at  DateTime?         @default(now()) @db.Timestamptz(6)
+  is_active   Boolean           @default(true)
+  users             users[]
+  permission_grants role_permissions[]
+}
+
+model settings {
+  id            Int       @id @default(autoincrement())
+  factory_id    Int       @unique
+  shift_timings Json?     @default("{\"shift_a\": {\"end\": \"14:00\", \"name\": \"Shift A\", \"start\": \"06:00\"}, \"shift_b\": {\"end\": \"22:00\", \"name\": \"Shift B\", \"start\": \"14:00\"}, \"shift_c\": {\"end\": \"06:00\", \"name\": \"Shift C\", \"start\": \"22:00\"}}")
+  thresholds    Json?     @default("{}")
+  whatsapp      Json?     @default("{\"enabled\": false, \"phone_numbers\": []}")
+  updated_at    DateTime? @default(now()) @db.Timestamptz(6)
+  factories     factories @relation(fields: [factory_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_sessions {
+  id            Int       @id @default(autoincrement())
+  user_id       String    @db.VarChar(50)
+  session_token String    @unique @db.VarChar(255)
+  expires_at    DateTime  @db.Timestamptz(6)
+  created_at    DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@index([expires_at], map: "idx_sessions_expires")
+  @@index([session_token], map: "idx_sessions_token")
+  @@index([user_id], map: "idx_sessions_user_id")
+}
+
+model users {
+  id                                    Int         @id @default(autoincrement())
+  user_id                               String      @unique @db.VarChar(50)
+  email                                 String      @unique @db.VarChar(255)
+  password                              String?     @db.VarChar(255)
+  name                                  String      @db.VarChar(100)
+  picture                               String?
+  google_id                             String?     @db.VarChar(100)
+  role_id                               Int
+  factory_id                            Int?
+  phone                                 String?     @db.VarChar(30)
+  is_active                             Boolean?    @default(true)
+  created_at                            DateTime?   @default(now()) @db.Timestamptz(6)
+  updated_at                            DateTime?   @default(now()) @db.Timestamptz(6)
+  factories_factories_owner_idTousers   factories[] @relation("factories_owner_idTousers")
+  factories_users_factory_idTofactories factories?  @relation("users_factory_idTofactories", fields: [factory_id], references: [id], onUpdate: NoAction)
+  roles                                 roles       @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+
+  @@index([email], map: "idx_users_email")
+  @@index([factory_id], map: "idx_users_factory_id")
+  @@index([user_id], map: "idx_users_user_id")
+}

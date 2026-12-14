@@ -78,6 +78,14 @@ if (config.enableVisualEdits && babelMetadataPlugin) {
 }
 
 webpackConfig.devServer = (devServerConfig) => {
+  const allowedHosts = Array.isArray(devServerConfig.allowedHosts) ? devServerConfig.allowedHosts : [];
+  devServerConfig.allowedHosts = [...new Set([
+    ...allowedHosts.filter((host) => typeof host === 'string' && host.trim()),
+    'localhost',
+    '127.0.0.1',
+    'preview-startup-error-scaletextile-fronten-ec56e922f85140a8.v0.build',
+  ])];
+
   // Apply visual edits dev server setup only if enabled
   if (config.enableVisualEdits && setupDevServer) {
     devServerConfig = setupDevServer(devServerConfig);
