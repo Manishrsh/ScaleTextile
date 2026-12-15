@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function OrdersPage() {
   const location = useLocation();
-  const navigate = useNavigate();
   const activePage = location.pathname.replace(/\/+$/, '').endsWith('/beams') ? 'beams' : 'orders';
   const [orders, setOrders] = useState([]);
   const [beams, setBeams] = useState([]);
@@ -36,22 +35,20 @@ function OrdersPage() {
   return (
     <div className="space-y-6">
       <nav aria-label="Order pages" className="flex flex-wrap gap-3">
-        <button
-          type="button"
+        <Link
+          to="/orders"
           aria-current={activePage === 'orders' ? 'page' : undefined}
-          onClick={() => navigate('/orders')}
           className={`rounded-md px-6 py-2.5 text-sm font-bold shadow-sm transition-colors ${activePage === 'orders' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
         >
           Active Orders
-        </button>
-        <button
-          type="button"
+        </Link>
+        <Link
+          to="/orders/beams"
           aria-current={activePage === 'beams' ? 'page' : undefined}
-          onClick={() => navigate('/orders/beams')}
           className={`rounded-md px-6 py-2.5 text-sm font-bold shadow-sm transition-colors ${activePage === 'beams' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
         >
           Beam Monitoring
-        </button>
+        </Link>
       </nav>
 
       {loading ? (
