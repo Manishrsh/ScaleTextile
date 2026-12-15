@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { ShieldCheck, Info, Check } from '@phosphor-icons/react';
+import { ShieldCheck, Info, Check, MagnifyingGlass } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -10,6 +10,8 @@ function RolePermissionScreen({ canEdit = false }) {
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let isCurrent = true;
@@ -32,15 +34,27 @@ function RolePermissionScreen({ canEdit = false }) {
   const selectedRole = roles.find((role) => String(role._id) === String(selectedRoleId));
   const selectedCodes = new Set(selectedRole?.permissionCodes || []);
 
-  const togglePermission = (code) => {
+  const updateSelectedPermissions = (update) => {
+    setSaved(false);
     setRoles((currentRoles) => currentRoles.map((role) => {
       if (String(role._id) !== String(selectedRoleId)) return role;
-      const currentCodes = new Set(role.permissionCodes || []);
-      if (currentCodes.has(code)) currentCodes.delete(code);
-      else currentCodes.add(code);
-      return { ...role, permissionCodes: [...currentCodes] };
+      return { ...role, permissionCodes: update(new Set(role.permissionCodes || [])) };
     }));
   };
+
+  const togglePermission = (code) => {
+    updateSelectedPermissions((codes) => {
+      if (codes.has(code)) codes.delete(code);
+      else codes.add(code);
+      return [...codes];
+    });
+  };
+
+  const grantAllPermissions = () => {
+    updateSelectedPermissions(() => permissions.map(({ code }) => code));
+  };
+
+  const clearAllPermissions = () => updateSelectedPermissions(() => []);
 
   const handleSave = async () => {
     if (!selectedRole || !canEdit) return;
@@ -50,6 +64,7 @@ function RolePermissionScreen({ canEdit = false }) {
       await axios.put(`${API_URL}/api/settings/roles/${selectedRoleId}`, {
         permissionCodes: selectedRole.permissionCodes || [],
       }, { withCredentials: true });
+      setSaved(true);
     } catch (saveError) {
       setError(saveError.response?.data?.error || 'Failed to save permissions.');
     } finally {
@@ -58,8 +73,11 @@ function RolePermissionScreen({ canEdit = false }) {
   };
 
   const groupedPermissions = permissions.reduce((groups, permission) => {
-    const category = permission.code.startsWith('menu:') ? 'Navigation' : permission.code.slice(4).split('.')[0];
-    (groups[category] ||= []).push(permission);
+    const category = permission.code.startsWith('menu:') ? 'Navigation' : permission.code.replace(/^api:/, '').split('.')[0];
+    const matchesSearch = `${permission.name} ${permission.description || ''} ${permission.code}`
+      .toLowerCase()
+      .includes(searchTerm.trim().toLowerCase());
+    if (matchesSearch) (groups[category] ||= []).push(permission);
     return groups;
   }, {});
 
@@ -70,7 +88,7 @@ function RolePermissionScreen({ canEdit = false }) {
           <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600"><ShieldCheck size={24} weight="duotone" /></div>
           <div>
             <h3 className="text-lg font-bold text-slate-800">Role Permissions</h3>
-            <p className="text-sm leading-relaxed text-slate-500">Assign explicit menu and resource actions to each role.</p>
+            <p className="text-sm leading-relaxed text-slate-500">Choose exactly what each role can open and change.</p>
           </div>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -97,7 +115,30 @@ function RolePermissionScreen({ canEdit = false }) {
         </div>
       </header>
 
+      {selectedRole && (
+        <section className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between" aria-label="Permission controls">
+          <label className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-slate-500 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+            <MagnifyingGlass size={18} aria-hidden="true" />
+            <span className="sr-only">Search permissions</span>
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search permissions"
+              className="min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
+              aria-label="Search permissions"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-sm text-slate-500">{selectedCodes.size} of {permissions.length} granted</span>
+            <button type="button" onClick={grantAllPermissions} disabled={!canEdit} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Grant all</button>
+            <button type="button" onClick={clearAllPermissions} disabled={!canEdit} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Clear all</button>
+          </div>
+        </section>
+      )}
+
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {saved && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">Permission changes saved.</p>}
       {!canEdit && <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">You have read-only access to role grants.</p>}
 
       {selectedRole ? (
@@ -135,7 +176,7 @@ function RolePermissionScreen({ canEdit = false }) {
 
       <aside className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-sm leading-relaxed text-slate-700">
         <Info size={20} className="mt-0.5 shrink-0 text-blue-700" weight="duotone" />
-        <p>Only the checked database grants are edited here. Existing legacy wildcard grants are preserved during migration and are not represented as fabricated per-action grants in this screen.</p>
+        <p>Saving replaces this role&apos;s current grants with the checked permissions. Use the search and bulk actions to manage access quickly.</p>
       </aside>
     </main>
   );

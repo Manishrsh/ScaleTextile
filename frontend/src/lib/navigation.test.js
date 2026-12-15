@@ -17,10 +17,17 @@ describe('database-driven navigation', () => {
     expect(tree[0].submenus[0].icon).toBe(fallback);
   });
 
-  test('matches routes for direct-route authorization', () => {
+  test('matches routes for direct-route authorization and normalizes trailing slashes', () => {
     expect(isRouteAllowed(records, '/analytics/production')).toBe(true);
+    expect(isRouteAllowed(records, '/analytics/production/')).toBe(true);
     expect(isRouteAllowed(records, '/settings/users')).toBe(false);
     expect(getCurrentMenuName(records, '/dashboard')).toBe('Dashboard');
     expect(getCurrentMenuName(records, '/not-in-catalog')).toBe('Dashboard');
+  });
+
+  test('deduplicates identical menu entries and selects the deepest active route', () => {
+    const duplicated = [...records, { ...records[0], id: 4, code: 'menu:analytics_duplicate' }];
+    expect(buildMenuTree(duplicated)).toHaveLength(2);
+    expect(getCurrentMenuName(records, '/analytics/production/detail')).toBe('Production Analytics');
   });
 });

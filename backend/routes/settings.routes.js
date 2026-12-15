@@ -168,7 +168,7 @@ router.get('/navigation', async (req, res) => {
   }
 });
 
-// Update role metadata and normalized permissions without rewriting the legacy JSON policy.
+// Saving explicit grants replaces legacy JSON access with the normalized permission set.
 router.put('/roles/:id', checkRole(), async (req, res) => {
   try {
     const roleId = Number(req.params.id);
@@ -202,7 +202,8 @@ router.put('/roles/:id', checkRole(), async (req, res) => {
       });
       if (permissions.length !== permissionCodes.length) return res.status(400).json({ error: 'Unknown or inactive permission code' });
       role = await prisma.$transaction(async (tx) => {
-        if (Object.keys(updateData).length) await tx.roles.update({ where: { id: roleId }, data: updateData });
+        updateData.permissions = { menus: [], apis: [] };
+        await tx.roles.update({ where: { id: roleId }, data: updateData });
         await tx.role_permissions.deleteMany({ where: { role_id: roleId } });
         if (permissions.length) await tx.role_permissions.createMany({
           data: permissions.map(({ id }) => ({ role_id: roleId, permission_id: id })),
