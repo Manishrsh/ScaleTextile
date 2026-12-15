@@ -3,6 +3,8 @@ const User = require('../models/User.model');
 const { prisma } = require('../db');
 
 const authenticateUser = async (req, res, next) => {
+  if (req.user) return next();
+
   try {
     let token = req.cookies?.session_token;
     if (!token) {
@@ -66,7 +68,12 @@ async function hasPermission(user, permissionCode) {
 const checkPermission = (requiredPermission) => async (req, res, next) => {
   try {
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-    if (!(await hasPermission(req.user, requiredPermission))) {
+
+    const permissionCache = req.permissionCache || (req.permissionCache = new Map());
+    if (!permissionCache.has(requiredPermission)) {
+      permissionCache.set(requiredPermission, hasPermission(req.user, requiredPermission));
+    }
+    if (!(await permissionCache.get(requiredPermission))) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
     next();

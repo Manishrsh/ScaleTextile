@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { authorizeApi, checkPermission, permissionForRequest } = require('../middleware/auth.middleware');
+const { authenticateUser, authorizeApi, checkPermission, permissionForRequest } = require('../middleware/auth.middleware');
 const { prisma } = require('../db');
 
 function responseRecorder() {
@@ -11,6 +11,15 @@ function responseRecorder() {
     json(body) { this.body = body; return this; },
   };
 }
+
+test('authentication middleware reuses the user already loaded for this request', async () => {
+  const res = responseRecorder();
+  const req = { user: { user_id: 'user-1' } };
+  let continued = false;
+  await authenticateUser(req, res, () => { continued = true; });
+  assert.equal(continued, true);
+  assert.equal(res.statusCode, 200);
+});
 
 test('permission middleware rejects unauthenticated requests with 401', async () => {
   const res = responseRecorder();
@@ -52,6 +61,25 @@ test('API authorization returns 403 when the requested action is not granted', a
     user: { role_id: { id: 17, is_active: true, permissions: { apis: [] } } },
   }, res, () => assert.fail('must not continue'));
   assert.equal(res.statusCode, 403);
+});
+
+test('repeated permission middleware checks reuse the request result', async (context) => {
+  const original = prisma.role_permissions.findMany;
+  context.after(() => { prisma.role_permissions.findMany = original; });
+  let databaseCalls = 0;
+  prisma.role_permissions.findMany = async () => {
+    databaseCalls += 1;
+    return [{ permission: { code: 'api:users.view' } }];
+  };
+
+  const req = { user: { role_id: { id: 23, is_active: true, permissions: { apis: [] } } } };
+  const middleware = checkPermission('api:users.view');
+  let continued = 0;
+  await middleware(req, responseRecorder(), () => { continued += 1; });
+  await middleware(req, responseRecorder(), () => { continued += 1; });
+
+  assert.equal(continued, 2);
+  assert.equal(databaseCalls, 1);
 });
 
 test('normalized grant authorizes the intended API action', async (context) => {
