@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { buildMenuTree, getCurrentMenuName } from '../lib/navigation';
+import { buildMenuTree, getCurrentMenuName, getCurrentMenuRecord } from '../lib/navigation';
 import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
   Package, Users, FileText, Gear, SignOut, Bell,
@@ -61,7 +61,9 @@ function Dashboard({ user: initialUser }) {
   const [user, setUser] = useState(initialUser);
   const [menuRecords, setMenuRecords] = useState([]);
   const [effectivePermissions, setEffectivePermissions] = useState([]);
-  const activeMenu = getCurrentMenuName(menuRecords, location.pathname);
+  const currentMenuRecord = getCurrentMenuRecord(menuRecords, location.pathname);
+  const activeParentId = currentMenuRecord?.parent_id;
+  const activeMenu = currentMenuRecord?.name || getCurrentMenuName(menuRecords, location.pathname);
   const [expandedMenus, setExpandedMenus] = useState([]);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
@@ -159,36 +161,40 @@ function Dashboard({ user: initialUser }) {
   const allowedMenus = menuItems.filter((item) => item.route || item.submenus.length > 0);
 
   useEffect(() => {
-    const activeRecord = menuRecords.find((item) => item.route === location.pathname);
-    const parent = activeRecord?.parent_id
-      ? menuRecords.find((item) => item.id === activeRecord.parent_id)
+    const parent = activeParentId
+      ? menuRecords.find((item) => item.id === activeParentId)
       : null;
-    if (parent) setExpandedMenus((current) => current.includes(parent.name) ? current : [...current, parent.name]);
-  }, [menuRecords, location.pathname]);
+    if (parent) {
+      setExpandedMenus((current) => current.includes(parent.id) ? current : [...current, parent.id]);
+    }
+  }, [menuRecords, location.pathname, activeParentId]);
 
-  const toggleMenu = (menuName) => {
+  const toggleMenu = (menuId) => {
     setExpandedMenus((currentMenus) => (
-      currentMenus.includes(menuName)
-        ? currentMenus.filter((name) => name !== menuName)
-        : [...currentMenus, menuName]
+      currentMenus.includes(menuId)
+        ? currentMenus.filter((id) => id !== menuId)
+        : [...currentMenus, menuId]
     ));
   };
 
   const handleParentMenuClick = (item) => {
     if (item.submenus.length > 0) {
-      toggleMenu(item.name);
-      if (!item.submenus.some((submenu) => submenu.name === activeMenu)) {
-        navigate(item.submenus[0].route || item.route || '/dashboard');
+      setExpandedMenus((current) => current.includes(item.id) ? current : [...current, item.id]);
+      const firstRoutedSubmenu = item.submenus.find((submenu) => submenu.route);
+      if (firstRoutedSubmenu && firstRoutedSubmenu.id !== currentMenuRecord?.id) {
+        navigate(firstRoutedSubmenu.route);
+      } else if (!firstRoutedSubmenu && item.route) {
+        navigate(item.route);
       }
     } else if (item.route) {
       navigate(item.route);
     }
   };
 
-  const selectSubmenu = (menuName, submenu) => {
+  const selectSubmenu = (menuId, submenu) => {
     if (submenu.route) navigate(submenu.route);
     setExpandedMenus((currentMenus) => (
-      currentMenus.includes(menuName) ? currentMenus : [...currentMenus, menuName]
+      currentMenus.includes(menuId) ? currentMenus : [...currentMenus, menuId]
     ));
   };
 
@@ -273,11 +279,11 @@ function Dashboard({ user: initialUser }) {
             {allowedMenus.map((item) => {
               const Icon = item.icon;
               const hasSubmenus = item.submenus.length > 0;
-              const hasActiveSubmenu = item.submenus.some((submenu) => submenu.name === activeMenu);
-              const isExpanded = expandedMenus.includes(item.name);
-              const isActiveParent = activeMenu === item.name;
+              const hasActiveSubmenu = item.submenus.some((submenu) => submenu.id === currentMenuRecord?.id);
+              const isExpanded = expandedMenus.includes(item.id);
+              const isActiveParent = currentMenuRecord?.id === item.id || currentMenuRecord?.parent_id === item.id;
               return (
-                <li key={item.name}>
+                <li key={item.id}>
                   <div
                     className={`flex items-center rounded-md transition-colors ${
                       isActiveParent
@@ -298,7 +304,7 @@ function Dashboard({ user: initialUser }) {
                     {hasSubmenus && (
                       <button
                         type="button"
-                        onClick={() => toggleMenu(item.name)}
+                        onClick={() => toggleMenu(item.id)}
                         className={`mr-2 rounded p-1.5 transition-colors ${
                           isActiveParent
                             ? 'hover:bg-blue-600'
@@ -306,6 +312,7 @@ function Dashboard({ user: initialUser }) {
                         }`}
                         aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${item.name} menu`}
                         aria-expanded={isExpanded}
+                        aria-controls={`submenu-${item.id}`}
                         data-testid={`toggle-${item.name.toLowerCase().replace(/[\/\s]/g, '-')}`}
                       >
                         {isExpanded ? <CaretDown size={16} weight="bold" /> : <CaretRight size={16} weight="bold" />}
@@ -314,17 +321,18 @@ function Dashboard({ user: initialUser }) {
                   </div>
                   {/* Submenus */}
                   {hasSubmenus && isExpanded && (
-                    <ul className="ml-5 mt-1 space-y-1 border-l-2 border-blue-100 pl-3">
-                      {item.submenus.map((submenu) => (
-                        <li key={submenu.id}>
-                          <button
-                            onClick={() => selectSubmenu(item.name, submenu)}
-                            className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
-                              activeMenu === submenu.name
-                                ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                                : 'text-slate-600 hover:bg-blue-50 hover:text-blue-800'
-                            }`}
-                          >
+                      <ul id={`submenu-${item.id}`} className="ml-5 mt-1 space-y-1 border-l-2 border-blue-100 pl-3">
+                        {item.submenus.map((submenu) => (
+                          <li key={submenu.id}>
+                            <button
+                              onClick={() => selectSubmenu(item.id, submenu)}
+                              aria-current={currentMenuRecord?.id === submenu.id ? 'page' : undefined}
+                              className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
+                                currentMenuRecord?.id === submenu.id
+                                  ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                                  : 'text-slate-600 hover:bg-blue-50 hover:text-blue-800'
+                              }`}
+                            >
                             {submenu.name}
                           </button>
                         </li>

@@ -10,6 +10,7 @@ const Order = require('./models/Order.model');
 const Beam = require('./models/Beam.model');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const { grantAllActivePermissions } = require('./services/rolePermissions');
 
 async function seed() {
   try {
@@ -28,10 +29,7 @@ async function seed() {
       },
       {
         name: 'Factory Admin',
-        permissions: {
-          menus: ['Dashboard', 'Loom Monitoring', 'Power Monitoring', 'H-Plant Monitoring', 'Compressor Monitoring', 'Analytics', 'Order/Beam/Warp', 'Transactions', 'Reports', 'Settings'],
-          apis: ['dashboard.*', 'looms.*', 'power.*', 'hplant.*', 'compressors.*', 'analytics.*', 'orders.*', 'transactions.*', 'reports.*', 'settings.*']
-        },
+        permissions: { menus: [], apis: [] },
         description: 'Factory-level admin access'
       },
       {
@@ -61,6 +59,9 @@ async function seed() {
       }
       console.log(`✓ Created/Updated role: ${roleData.name}`);
     }
+
+    const factoryAdminRole = await Role.findOne({ name: 'Factory Admin' });
+    await grantAllActivePermissions(factoryAdminRole.id);
 
     // Create demo factory
     let factory = await Factory.findOne({ code: 'DEMO_FACTORY' });
