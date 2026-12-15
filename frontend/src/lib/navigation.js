@@ -39,7 +39,11 @@ export function getCurrentMenuRecord(records, pathname) {
 
 export function isRouteAllowed(menus, pathname) {
   const path = normalizePath(pathname);
-  return uniqueMenus(menus).some((menu) => menu.route && normalizePath(menu.route) === path);
+  return uniqueMenus(menus).some((menu) => {
+    if (!menu.route) return false;
+    const route = normalizePath(menu.route);
+    return path === route || (route !== '/' && path.startsWith(`${route}/`));
+  });
 }
 
 export function getCurrentMenuName(menus, pathname) {

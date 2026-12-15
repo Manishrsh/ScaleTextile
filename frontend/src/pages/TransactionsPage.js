@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function TransactionsPage() {
-  const [activeTab, setActiveTab] = useState('employees');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const pathname = location.pathname.replace(/\/+$/, '');
+  const activeTab = pathname.endsWith('/mapping-view')
+    ? 'mapping'
+    : pathname.endsWith('/attendance-view') || pathname.endsWith('/transactions/attendance')
+      ? 'attendance'
+      : 'employees';
   const [employees, setEmployees] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [mappings, setMappings] = useState([]);
@@ -36,18 +44,23 @@ function TransactionsPage() {
 
   return (
     <div>
-      <div className="flex gap-4 mb-6">
-        {['employees', 'attendance', 'mapping'].map(tab => (
+      <nav aria-label="Transaction pages" className="mb-6 flex flex-wrap gap-3">
+        {[
+          { id: 'employees', label: 'Employees', path: '/transactions/employees-view' },
+          { id: 'attendance', label: 'Attendance', path: '/transactions/attendance-view' },
+          { id: 'mapping', label: 'Weaver–loom mapping', path: '/transactions/mapping-view' },
+        ].map((page) => (
           <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-6 py-2 rounded-md font-medium ${activeTab === tab ? 'text-white' : 'bg-white text-gray-700'}`}
-            style={activeTab === tab ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
+            key={page.id}
+            type="button"
+            aria-current={activeTab === page.id ? 'page' : undefined}
+            onClick={() => navigate(page.path)}
+            className={`rounded-md border px-6 py-2 text-sm font-medium transition-colors ${activeTab === page.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
           >
-            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            {page.label}
           </button>
         ))}
-      </div>
+      </nav>
 
       {loading ? (
         <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div></div>

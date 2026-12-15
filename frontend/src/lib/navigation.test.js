@@ -20,6 +20,7 @@ describe('database-driven navigation', () => {
   test('matches routes for direct-route authorization and normalizes trailing slashes', () => {
     expect(isRouteAllowed(records, '/analytics/production')).toBe(true);
     expect(isRouteAllowed(records, '/analytics/production/')).toBe(true);
+    expect(isRouteAllowed(records, '/analytics/production/detail')).toBe(true);
     expect(isRouteAllowed(records, '/settings/users')).toBe(false);
     expect(getCurrentMenuName(records, '/dashboard')).toBe('Dashboard');
     expect(getCurrentMenuName(records, '/not-in-catalog')).toBe('Dashboard');
