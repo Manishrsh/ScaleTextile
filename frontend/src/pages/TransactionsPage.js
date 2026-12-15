@@ -1,10 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function TransactionsPage() {
-  const [activeTab, setActiveTab] = useState('employees');
+  const location = useLocation();
+  const pathname = location.pathname.replace(/\/+$/, '');
+  const activePage = pathname.endsWith('/mapping-view')
+    ? 'mapping'
+    : pathname.endsWith('/attendance-view') || pathname.endsWith('/transactions/attendance')
+      ? 'attendance'
+      : 'employees';
   const [employees, setEmployees] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [mappings, setMappings] = useState([]);
@@ -14,10 +21,10 @@ function TransactionsPage() {
     const fetchData = async () => {
       setLoading(true);
       try {
-        if (activeTab === 'employees') {
+        if (activePage === 'employees') {
           const response = await axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true });
           setEmployees(response.data.employees || []);
-        } else if (activeTab === 'attendance') {
+        } else if (activePage === 'attendance') {
           const response = await axios.get(`${API_URL}/api/transactions/attendance`, { withCredentials: true });
           setAttendance(response.data.attendance || []);
         } else {
@@ -32,28 +39,32 @@ function TransactionsPage() {
     };
 
     fetchData();
-  }, [activeTab]);
+  }, [activePage]);
 
   return (
     <div>
-      <div className="flex gap-4 mb-6">
-        {['employees', 'attendance', 'mapping'].map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-6 py-2 rounded-md font-medium ${activeTab === tab ? 'text-white' : 'bg-white text-gray-700'}`}
-            style={activeTab === tab ? { backgroundColor: 'rgb(29, 78, 216)' } : {}}
+      <nav aria-label="Transaction pages" className="mb-6 flex flex-wrap gap-3">
+        {[
+          { id: 'employees', label: 'Employees', path: '/transactions/employees-view' },
+          { id: 'attendance', label: 'Attendance', path: '/transactions/attendance-view' },
+          { id: 'mapping', label: 'Weaver–loom mapping', path: '/transactions/mapping-view' },
+        ].map((page) => (
+          <Link
+            key={page.id}
+            to={page.path}
+            aria-current={activePage === page.id ? 'page' : undefined}
+            className={`rounded-md border px-6 py-2 text-sm font-medium transition-colors ${activePage === page.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
           >
-            {tab.charAt(0).toUpperCase() + tab.slice(1)}
-          </button>
+            {page.label}
+          </Link>
         ))}
-      </div>
+      </nav>
 
       {loading ? (
         <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div></div>
-      ) : activeTab === 'employees' ? (
+      ) : activePage === 'employees' ? (
         <EmployeesTable employees={employees} />
-      ) : activeTab === 'attendance' ? (
+      ) : activePage === 'attendance' ? (
         <AttendanceTable attendance={attendance} />
       ) : (
         <MappingTable mappings={mappings} />

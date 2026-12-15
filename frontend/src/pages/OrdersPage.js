@@ -1,22 +1,24 @@
 import React, { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function OrdersPage() {
+  const location = useLocation();
+  const activePage = location.pathname.replace(/\/+$/, '').endsWith('/beams') ? 'beams' : 'orders';
   const [orders, setOrders] = useState([]);
   const [beams, setBeams] = useState([]);
-  const [activeTab, setActiveTab] = useState('orders');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        if (activeTab === 'orders') {
+        if (activePage === 'orders') {
           const response = await axios.get(`${API_URL}/api/orders`, { withCredentials: true });
           setOrders(response.data.orders || []);
-        } else if (activeTab === 'beams') {
+        } else if (activePage === 'beams') {
           const response = await axios.get(`${API_URL}/api/orders/beams`, { withCredentials: true });
           setBeams(response.data.beams || []);
         }
@@ -28,30 +30,32 @@ function OrdersPage() {
     };
 
     fetchData();
-  }, [activeTab]);
+  }, [activePage]);
 
   return (
     <div className="space-y-6">
-      <div className="flex gap-4">
-        <button
-          onClick={() => setActiveTab('orders')}
-          className={`px-6 py-2.5 rounded-md font-bold text-sm shadow-sm transition-colors ${activeTab === 'orders' ? 'text-white bg-blue-700' : 'bg-white text-gray-700 border border-slate-200 hover:bg-slate-50'}`}
+      <nav aria-label="Order pages" className="flex flex-wrap gap-3">
+        <Link
+          to="/orders"
+          aria-current={activePage === 'orders' ? 'page' : undefined}
+          className={`rounded-md px-6 py-2.5 text-sm font-bold shadow-sm transition-colors ${activePage === 'orders' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
         >
-          Active Orders (raw_data)
-        </button>
-        <button
-          onClick={() => setActiveTab('beams')}
-          className={`px-6 py-2.5 rounded-md font-bold text-sm shadow-sm transition-colors ${activeTab === 'beams' ? 'text-white bg-blue-700' : 'bg-white text-gray-700 border border-slate-200 hover:bg-slate-50'}`}
+          Active Orders
+        </Link>
+        <Link
+          to="/orders/beams"
+          aria-current={activePage === 'beams' ? 'page' : undefined}
+          className={`rounded-md px-6 py-2.5 text-sm font-bold shadow-sm transition-colors ${activePage === 'beams' ? 'bg-blue-700 text-white' : 'border border-slate-200 bg-white text-gray-700 hover:bg-slate-50'}`}
         >
           Beam Monitoring
-        </button>
-      </div>
+        </Link>
+      </nav>
 
       {loading ? (
         <div className="flex justify-center p-12 bg-white rounded-lg border border-slate-200">
           <div className="animate-spin rounded-full h-10 w-10 border-4 border-blue-600 border-t-transparent"></div>
         </div>
-      ) : activeTab === 'orders' ? (
+      ) : activePage === 'orders' ? (
         <OrdersTable orders={orders} />
       ) : (
         <BeamsTable beams={beams} />
