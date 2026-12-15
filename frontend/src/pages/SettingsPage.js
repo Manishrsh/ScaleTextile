@@ -7,6 +7,8 @@ const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 function SettingsPage({ activeTab }) {
   const [settings, setSettings] = useState(null);
   const [users, setUsers] = useState([]);
+  const [userPage, setUserPage] = useState(1);
+  const [userPagination, setUserPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 0 });
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreateUser, setShowCreateUser] = useState(false);
@@ -26,12 +28,19 @@ function SettingsPage({ activeTab }) {
           const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
           setSettings(response.data.settings);
         } else if (activeTab === 'users') {
-          const [usersResponse, rolesResponse] = await Promise.all([
-            axios.get(`${API_URL}/api/settings/users`, { withCredentials: true }),
-            axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true })
-          ]);
+          const requests = [
+            axios.get(`${API_URL}/api/settings/users`, {
+              params: { page: userPage, limit: userPagination.limit },
+              withCredentials: true
+            }),
+          ];
+          if (userPage === 1) {
+            requests.push(axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true }));
+          }
+          const [usersResponse, rolesResponse] = await Promise.all(requests);
           setUsers(usersResponse.data.users || []);
-          setRoles(rolesResponse.data.roles || []);
+          setUserPagination(usersResponse.data.pagination || { page: userPage, limit: 50, total: 0, totalPages: 0 });
+          if (rolesResponse) setRoles(rolesResponse.data.roles || []);
         } else if (activeTab === 'roles') {
           const response = await axios.get(`${API_URL}/api/settings/roles`, { withCredentials: true });
           setRoles(response.data.roles || []);
@@ -44,7 +53,7 @@ function SettingsPage({ activeTab }) {
     };
 
     fetchData();
-  }, [activeTab]);
+  }, [activeTab, userPage, userPagination.limit]);
 
   const handleCreateUser = async (event) => {
     event.preventDefault();
@@ -55,7 +64,17 @@ function SettingsPage({ activeTab }) {
       const response = await axios.post(`${API_URL}/api/settings/users`, newUser, {
         withCredentials: true
       });
-      setUsers((currentUsers) => [...currentUsers, response.data.user]);
+      setUserPagination((current) => {
+        const total = current.total + 1;
+        return { ...current, total, totalPages: Math.ceil(total / current.limit) };
+      });
+      if (userPage !== 1) {
+        setUserPage(1);
+      } else {
+        setUsers((currentUsers) => [...currentUsers, response.data.user]
+          .sort((left, right) => left.user_id.localeCompare(right.user_id))
+          .slice(0, userPagination.limit));
+      }
       setNewUser({ name: '', email: '', password: '', role_id: '' });
       setShowCreateUser(false);
     } catch (error) {
@@ -100,6 +119,8 @@ function SettingsPage({ activeTab }) {
       ) : activeTab === 'users' ? (
         <UsersSettings
           users={users}
+          pagination={userPagination}
+          onPageChange={setUserPage}
           roles={roles}
           setRoles={setRoles}
           showCreateUser={showCreateUser}
@@ -412,6 +433,8 @@ function ThresholdSettings({ settings, onUpdateSettings }) {
 
 function UsersSettings({
   users,
+  pagination,
+  onPageChange,
   roles,
   setRoles,
   showCreateUser,
@@ -550,6 +573,34 @@ function UsersSettings({
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-500" aria-live="polite">
+          {pagination.total === 0
+            ? 'No users found'
+            : `Showing ${(pagination.page - 1) * pagination.limit + 1}–${Math.min(pagination.page * pagination.limit, pagination.total)} of ${pagination.total} users`}
+        </p>
+        <nav aria-label="User list pages" className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onPageChange(pagination.page - 1)}
+            disabled={pagination.page <= 1}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Previous
+          </button>
+          <span className="min-w-20 text-center text-sm text-slate-600" aria-label={`Page ${pagination.page} of ${pagination.totalPages || 1}`}>
+            Page {pagination.page} of {pagination.totalPages || 1}
+          </span>
+          <button
+            type="button"
+            onClick={() => onPageChange(pagination.page + 1)}
+            disabled={pagination.page >= pagination.totalPages}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Next
+          </button>
+        </nav>
       </div>
     </div>
   );

@@ -4,13 +4,26 @@ const { authenticateUser, checkRole } = require('../middleware/auth.middleware')
 const Loom = require('../models/Loom.model');
 const rawDataService = require('../services/rawDataService');
 
+const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+const findScopedLoom = async (id, factoryId) => {
+  if (factoryId == null || typeof id !== 'string' || !id.trim()) return null;
+  const value = id.trim();
+  if (/^\d+$/.test(value)) {
+    const byId = await Loom.findOne({ _id: Number(value), factory_id: factoryId });
+    if (byId) return byId;
+  }
+  const loomNumber = value.startsWith('L-') ? value : `L-${value}`;
+  return Loom.findOne({ loom_number: loomNumber, factory_id: factoryId });
+};
+
 router.use(authenticateUser);
 
 // Get all looms
 // Get all looms
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
     const { group, date, shift, machine, weaver } = req.query;
     console.log(shift, "shift")
 
@@ -64,6 +77,7 @@ router.get('/', async (req, res) => {
     // Map each machine 01-20
     const looms = currentShifts.map(s => {
       const dbLoom = dbLooms.find(dbl => dbl.loom_number === s.loom_number || dbl.loom_number === `L-${s.machine}`);
+      if (!dbLoom) return null;
       const aircon = airconInfo.aircon.find(a => a.machine === s.machine);
       const order = orderData.find(o => o.machine === s.machine);
 
@@ -162,20 +176,13 @@ router.get('/groups/list', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    let searchMachine = id;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const dbLoom = await findScopedLoom(id, factoryId);
+    if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
 
-    // Accept numeric machine labels, loom numbers, or PostgreSQL row IDs.
-    if (id.startsWith('L-')) {
-      searchMachine = id.replace('L-', '');
-    } else if (/^\d+$/.test(id)) {
-      const dbLoom = await Loom.findById(id).populate('assigned_weaver_id');
-      if (dbLoom) {
-        searchMachine = dbLoom.loom_number.replace('L-', '');
-      }
-    }
-
-    const formattedMachine = String(searchMachine).padStart(2, '0');
-    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
+    const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
+    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine, factory_id: factoryId });
 
     if (!machineShifts.length) {
       return res.status(404).json({ error: 'Loom not found' });
@@ -231,12 +238,11 @@ router.get('/:id', async (req, res) => {
 router.get('/:id/timeline', async (req, res) => {
   try {
     const { id } = req.params;
-    let searchMachine = id.replace('L-', '');
-    if (/^\d+$/.test(id)) {
-      const dbLoom = await Loom.findById(id);
-      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
-    }
-    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const dbLoom = await findScopedLoom(id, factoryId);
+    if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
+    const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
     const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
 
     res.json({ timeline: machineShifts });
@@ -250,12 +256,11 @@ router.get('/:id/timeline', async (req, res) => {
 router.get('/:id/stop-reasons', async (req, res) => {
   try {
     const { id } = req.params;
-    let searchMachine = id.replace('L-', '');
-    if (/^\d+$/.test(id)) {
-      const dbLoom = await Loom.findById(id);
-      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
-    }
-    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const dbLoom = await findScopedLoom(id, factoryId);
+    if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
+    const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
     const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
 
     const totalWarp = machineShifts.reduce((sum, s) => sum + (s.warp || 0), 0);
@@ -279,12 +284,11 @@ router.get('/:id/stop-reasons', async (req, res) => {
 router.get('/:id/long-stops', async (req, res) => {
   try {
     const { id } = req.params;
-    let searchMachine = id.replace('L-', '');
-    if (/^\d+$/.test(id)) {
-      const dbLoom = await Loom.findById(id);
-      if (dbLoom) searchMachine = dbLoom.loom_number.replace('L-', '');
-    }
-    const formattedMachine = String(searchMachine).padStart(2, '0');
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const dbLoom = await findScopedLoom(id, factoryId);
+    if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
+    const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
     const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
 
     res.json({ long_stops: longStops });
@@ -297,7 +301,39 @@ router.get('/:id/long-stops', async (req, res) => {
 // Update loom
 router.put('/:id', checkRole(), async (req, res) => {
   try {
-    const loom = await Loom.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'Invalid loom id' });
+
+    const allowedFields = ['loom_group', 'target_picks', 'is_active'];
+    const unknownFields = Object.keys(req.body || {}).filter((field) => !allowedFields.includes(field));
+    if (unknownFields.length) return res.status(400).json({ error: 'Unsupported loom fields' });
+    const updates = {};
+    if (req.body.loom_group !== undefined) {
+      if (typeof req.body.loom_group !== 'string' || req.body.loom_group.length > 50) {
+        return res.status(400).json({ error: 'Invalid loom group' });
+      }
+      updates.loom_group = req.body.loom_group.trim();
+    }
+    if (req.body.target_picks !== undefined) {
+      const targetPicks = Number(req.body.target_picks);
+      if (!Number.isFinite(targetPicks) || targetPicks < 0 || targetPicks > 1000000000) {
+        return res.status(400).json({ error: 'Invalid target picks' });
+      }
+      updates.target_picks = targetPicks;
+    }
+    if (req.body.is_active !== undefined) {
+      if (typeof req.body.is_active !== 'boolean') return res.status(400).json({ error: 'Invalid active status' });
+      updates.is_active = req.body.is_active;
+    }
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'No supported fields to update' });
+
+    const loom = await Loom.findOneAndUpdate(
+      { _id: Number(req.params.id), factory_id: factoryId },
+      updates,
+      { new: true }
+    );
+    if (!loom) return res.status(404).json({ error: 'Loom not found' });
     res.json({ loom });
   } catch (error) {
     console.error('Update loom error:', error);

@@ -1,14 +1,15 @@
 const UserSession = require('../models/UserSession.model');
 const User = require('../models/User.model');
 const { prisma } = require('../db');
+const AUTHENTICATED_REQUEST = Symbol('authenticatedRequest');
 
 const authenticateUser = async (req, res, next) => {
-  if (req.user) return next();
+  if (req[AUTHENTICATED_REQUEST]) return next();
 
   try {
     let token = req.cookies?.session_token;
     if (!token) {
-      const authHeader = req.headers.authorization;
+      const authHeader = req.headers?.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) token = authHeader.substring(7);
     }
     if (!token) return res.status(401).json({ error: 'Authentication required' });
@@ -23,6 +24,7 @@ const authenticateUser = async (req, res, next) => {
     const user = await User.findOne({ user_id: session.user_id }, { _id: 0 }).populate('role_id');
     if (!user || !user.is_active) return res.status(401).json({ error: 'User not found or inactive' });
     req.user = user;
+    req[AUTHENTICATED_REQUEST] = true;
     next();
   } catch (error) {
     console.error('Auth middleware error:', error);
@@ -53,12 +55,14 @@ async function hasPermission(user, permissionCode) {
   const roleId = Number(role.id ?? role._id);
   if (!Number.isInteger(roleId)) return false;
 
-  const granted = await prisma.role_permissions.findMany({
-    where: { role_id: roleId, permission: { is_active: true } },
+  const grant = await prisma.role_permissions.findFirst({
+    where: {
+      role_id: roleId,
+      permission: { code: { in: [permissionCode, 'api:*'] }, is_active: true },
+    },
     select: { permission: { select: { code: true } } },
   });
-  const codes = granted.map(({ permission }) => permission.code);
-  if (codes.includes(permissionCode) || codes.includes('api:*')) return true;
+  if (grant) return true;
 
   const legacyApis = Array.isArray(role.permissions?.apis) ? role.permissions.apis : [];
   const rawCode = permissionCode.startsWith('api:') ? permissionCode.slice(4) : permissionCode;

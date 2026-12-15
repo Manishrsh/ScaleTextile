@@ -729,7 +729,7 @@ async function getOrderData() {
   const latest = await getLatestDocument();
   if (!latest) return [];
 
-  const ordersRaw = parseJSON(latest.order);
+  const ordersRaw = parseJSON(latest.order_data);
   return ordersRaw.map(item => ({
     machine: String(item.machine || item.serial || '01').padStart(2, '0'),
     serial: parseInt(item.serial || 0, 10),

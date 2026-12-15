@@ -108,6 +108,7 @@ function createPrismaModel(delegateName, config) {
       this.populateFields = [];
       this.orderBy = config.orderBy;
       this.take = undefined;
+      this.skipCount = undefined;
       this.distinctField = undefined;
     }
 
@@ -130,6 +131,11 @@ function createPrismaModel(delegateName, config) {
 
     limit(count) {
       this.take = Math.max(0, Number(count) || 0);
+      return this;
+    }
+
+    skip(count) {
+      this.skipCount = Math.max(0, Number(count) || 0);
       return this;
     }
 
@@ -157,6 +163,7 @@ function createPrismaModel(delegateName, config) {
         where: toWhere(this.executeQuery.filter),
         ...(this.orderBy ? { orderBy: this.orderBy } : {}),
         ...(this.take !== undefined ? { take: this.take } : {}),
+        ...(this.skipCount !== undefined ? { skip: this.skipCount } : {}),
         ...(Object.keys(include).length ? { include } : {}),
         ...(this.distinctField ? { distinct: [this.distinctField] } : {}),
       };

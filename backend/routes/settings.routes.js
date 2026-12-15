@@ -13,14 +13,44 @@ const generateUserId = () => `user_${crypto.randomBytes(6).toString('hex')}`;
 
 router.use(authenticateUser);
 
+async function getRoleGrantSet(role) {
+  const roleId = Number(role?.id ?? role?._id);
+  if (!Number.isInteger(roleId) || role?.is_active === false) return null;
+  const grants = await prisma.role_permissions.findMany({
+    where: { role_id: roleId, permission: { is_active: true } },
+    select: { permission: { select: { code: true } } },
+  });
+  const codes = new Set(grants.map(({ permission }) => permission.code));
+  const legacyApis = Array.isArray(role.permissions?.apis) ? role.permissions.apis : [];
+  let wildcard = codes.delete('api:*') || legacyApis.includes('*');
+  for (const legacyCode of legacyApis) {
+    if (legacyCode === '*') continue;
+    codes.add(legacyCode.startsWith('api:') ? legacyCode : `api:${legacyCode}`);
+  }
+  return { codes, wildcard };
+}
+
+async function canGrantPermissionCodes(user, permissionCodes) {
+  const actorGrants = await getRoleGrantSet(user?.role_id);
+  if (!actorGrants) return false;
+  const targetCodes = new Set(permissionCodes.map(code => code.startsWith('api:') ? code : `api:${code}`));
+  if (targetCodes.has('api:*')) return actorGrants.wildcard;
+  return actorGrants.wildcard || [...targetCodes].every(code => actorGrants.codes.has(code));
+}
+
+async function canAssignRole(user, targetRole) {
+  const actorGrants = await getRoleGrantSet(user?.role_id);
+  const targetGrants = await getRoleGrantSet(targetRole);
+  if (!actorGrants || !targetGrants) return false;
+  if (targetGrants.wildcard) return actorGrants.wildcard;
+  return actorGrants.wildcard || [...targetGrants.codes].every(code => actorGrants.codes.has(code));
+}
+
 // Get settings
 router.get('/', async (req, res) => {
   try {
-    let factoryId = req.user.factory_id?._id || req.user.factory_id;
-    if (!factoryId) {
-      const factory = await Factory.findOne({ code: 'DEMO_FACTORY' });
-      if (factory) factoryId = factory._id;
-    }
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
 
     let settings = await Settings.findOne({ factory_id: factoryId });
     if (!settings && factoryId) {
@@ -67,12 +97,9 @@ router.get('/', async (req, res) => {
 // Update settings
 router.put('/', checkRole(), async (req, res) => {
   try {
-    let factoryId = req.user.factory_id?._id || req.user.factory_id;
-    if (!factoryId) {
-      const factory = await Factory.findOne({ code: 'DEMO_FACTORY' });
-      if (factory) factoryId = factory._id;
-    }
-    
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+
     let settings = await Settings.findOne({ factory_id: factoryId });
 
     if (!settings) {
@@ -201,6 +228,9 @@ router.put('/roles/:id', checkRole(), async (req, res) => {
         select: { id: true, code: true },
       });
       if (permissions.length !== permissionCodes.length) return res.status(400).json({ error: 'Unknown or inactive permission code' });
+      if (!(await canGrantPermissionCodes(req.user, permissions.map(({ code }) => code)))) {
+        return res.status(403).json({ error: 'You cannot grant permissions you do not hold' });
+      }
       role = await prisma.$transaction(async (tx) => {
         updateData.permissions = { menus: [], apis: [] };
         await tx.roles.update({ where: { id: roleId }, data: updateData });
@@ -250,11 +280,22 @@ router.get('/users', checkRole(), async (req, res) => {
       return res.status(403).json({ error: 'Factory scope is required to list users' });
     }
 
-    const users = await User.find(query, { password: 0, _id: 0 })
-      .populate('role_id')
-      .populate('factory_id');
+    const requestedPage = Number(req.query.page);
+    const requestedLimit = Number(req.query.limit);
+    const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 50;
+    const skip = (page - 1) * limit;
+    const [users, total] = await Promise.all([
+      User.find(query, { password: 0, _id: 0 })
+        .sort({ user_id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('role_id')
+        .populate('factory_id'),
+      User.countDocuments(query),
+    ]);
 
-    res.json({ users });
+    res.json({ users, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
   } catch (error) {
     console.error('Get users error:', error);
     res.status(500).json({ error: 'Failed to fetch users' });
@@ -469,6 +510,9 @@ router.post('/roles', checkRole(), async (req, res) => {
     const uniqueCodes = [...new Set(permissionCodes)];
     const grants = await prisma.permissions.findMany({ where: { code: { in: uniqueCodes }, is_active: true }, select: { id: true, code: true } });
     if (grants.length !== uniqueCodes.length) return res.status(400).json({ error: 'Unknown or inactive permission code' });
+    if (!(await canGrantPermissionCodes(req.user, grants.map(({ code }) => code)))) {
+      return res.status(403).json({ error: 'You cannot grant permissions you do not hold' });
+    }
     const role = await prisma.$transaction(async (tx) => {
       const created = await tx.roles.create({ data: { name: roleName, description, permissions: { menus: [], apis: [] } } });
       if (grants.length) await tx.role_permissions.createMany({
@@ -487,32 +531,41 @@ router.post('/roles', checkRole(), async (req, res) => {
 // Create a user without replacing the current administrator's login session.
 router.post('/users', checkRole(), async (req, res) => {
   try {
-    const { name, email, password, role_id: roleId } = req.body;
-    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
-    if (factoryId == null && !(await hasExplicitPermission(req.user, 'api:users.view_all'))) {
-      return res.status(403).json({ error: 'Factory scope is required to create users' });
+    const body = req.body || {};
+    const { name, email, password, role_id: roleId } = body;
+    const actorFactoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id ?? null;
+    const canViewAll = await hasExplicitPermission(req.user, 'api:users.view_all');
+    let assignedFactoryId = actorFactoryId;
+    if (actorFactoryId == null) {
+      if (!canViewAll) return res.status(403).json({ error: 'Factory scope is required to create users' });
+      assignedFactoryId = Number(body.factory_id);
+      if (!Number.isInteger(assignedFactoryId) || assignedFactoryId < 1 || !(await prisma.factories.findUnique({ where: { id: assignedFactoryId } }))) {
+        return res.status(400).json({ error: 'A valid factory_id is required for cross-factory user creation' });
+      }
+    } else if (body.factory_id !== undefined && Number(body.factory_id) !== Number(actorFactoryId)) {
+      return res.status(403).json({ error: 'Users can only be created inside your factory' });
     }
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 100 || typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== 'string' || password.length < 8 || password.length > 72 || !Number.isInteger(Number(roleId)) || Number(roleId) < 1) {
       return res.status(400).json({ error: 'Valid name, email, password, and role are required' });
     }
 
-    const existingUser = await User.findOne({ email: email.trim().toLowerCase() });
-    if (existingUser) {
-      return res.status(400).json({ error: 'Email already registered' });
-    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) return res.status(409).json({ error: 'Email already registered' });
 
     const role = await prisma.roles.findUnique({ where: { id: Number(roleId) } });
-    if (!role || !role.is_active) {
-      return res.status(400).json({ error: 'Selected role does not exist or is inactive' });
+    if (!role || !role.is_active) return res.status(400).json({ error: 'Selected role does not exist or is inactive' });
+    if (!(await canAssignRole(req.user, role))) {
+      return res.status(403).json({ error: 'You cannot assign a role with permissions you do not hold' });
     }
 
     const user = await User.create({
       user_id: generateUserId(),
       name: name.trim(),
-      email: email.trim().toLowerCase(),
+      email: normalizedEmail,
       password: await bcrypt.hash(password, 10),
       role_id: role.id,
-      factory_id: factoryId
+      factory_id: assignedFactoryId == null ? null : Number(assignedFactoryId)
     });
 
     const userResponse = await User.findById(user._id, { password: 0, _id: 0 })
@@ -536,6 +589,9 @@ router.put('/users/:user_id/role', checkRole(), async (req, res) => {
     if (factoryId == null && !canViewAll) return res.status(403).json({ error: 'Factory scope is required to update users' });
     const role = await prisma.roles.findUnique({ where: { id: roleId } });
     if (!role || !role.is_active) return res.status(400).json({ error: 'Selected role does not exist or is inactive' });
+    if (!(await canAssignRole(req.user, role))) {
+      return res.status(403).json({ error: 'You cannot assign a role with permissions you do not hold' });
+    }
     const userFilter = { user_id: req.params.user_id, ...(canViewAll ? {} : { factory_id: factoryId }) };
     const targetUser = await User.findOne(userFilter);
     if (!targetUser) return res.status(404).json({ error: 'User not found' });

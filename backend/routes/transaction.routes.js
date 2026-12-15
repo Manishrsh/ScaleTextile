@@ -9,12 +9,25 @@ const LoomLog = require('../models/LoomLog.model');
 
 router.use(authenticateUser);
 
+const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+const parsePagination = (query) => {
+  const page = Number.isInteger(Number(query.page)) && Number(query.page) > 0 ? Number(query.page) : 1;
+  const requestedLimit = Number(query.limit);
+  const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 50;
+  return { page, limit, skip: (page - 1) * limit };
+};
+
 // Get all employees
 router.get('/employees', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const employees = await Employee.find({ factory_id: factoryId });
-    res.json({ employees });
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view employees' });
+    const { page, limit, skip } = parsePagination(req.query);
+    const [employees, total] = await Promise.all([
+      Employee.find({ factory_id: factoryId }).sort({ id: 1 }).skip(skip).limit(limit),
+      Employee.countDocuments({ factory_id: factoryId }),
+    ]);
+    res.json({ employees, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
   } catch (error) {
     console.error('Get employees error:', error);
     res.status(500).json({ error: 'Failed to fetch employees' });
@@ -24,9 +37,11 @@ router.get('/employees', async (req, res) => {
 // Add employee
 router.post('/employees', checkRole(), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const employeeData = { ...req.body, factory_id: factoryId };
-    
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to add employees' });
+    const { employee_id, name, type, phone, email, shift, is_active, hired_date } = req.body;
+    if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Employee name is required' });
+    const employeeData = { employee_id, name: name.trim(), type, phone, email, shift, is_active, hired_date, factory_id: factoryId };
     const employee = await Employee.create(employeeData);
     res.status(201).json({ employee });
   } catch (error) {
@@ -38,9 +53,15 @@ router.post('/employees', checkRole(), async (req, res) => {
 // Update employee
 router.put('/employees/:id', checkRole(), async (req, res) => {
   try {
-    const employee = await Employee.findByIdAndUpdate(
-      req.params.id,
-      req.body,
+    const factoryId = getFactoryId(req.user);
+    const employeeId = Number(req.params.id);
+    if (!Number.isInteger(employeeId) || employeeId < 1) return res.status(400).json({ error: 'Invalid employee id' });
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to update employees' });
+    const { name, type, phone, email, shift, is_active, hired_date } = req.body;
+    const updates = Object.fromEntries(Object.entries({ name, type, phone, email, shift, is_active, hired_date }).filter(([, value]) => value !== undefined));
+    const employee = await Employee.findOneAndUpdate(
+      { _id: employeeId, factory_id: factoryId },
+      updates,
       { new: true }
     );
     if (!employee) {
@@ -56,7 +77,11 @@ router.put('/employees/:id', checkRole(), async (req, res) => {
 // Delete employee
 router.delete('/employees/:id', checkRole(), async (req, res) => {
   try {
-    const employee = await Employee.findByIdAndDelete(req.params.id);
+    const factoryId = getFactoryId(req.user);
+    const employeeId = Number(req.params.id);
+    if (!Number.isInteger(employeeId) || employeeId < 1) return res.status(400).json({ error: 'Invalid employee id' });
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to delete employees' });
+    const employee = await Employee.findOneAndDelete({ _id: employeeId, factory_id: factoryId });
     if (!employee) {
       return res.status(404).json({ error: 'Employee not found' });
     }
@@ -72,16 +97,23 @@ router.delete('/employees/:id', checkRole(), async (req, res) => {
 router.get('/weaver-daily-efficiency', async (req, res) => {
   try {
     const { weaver_id, startDate, endDate } = req.query;
-    const factoryId = req.user.factory_id?._id;
-
-    if (!weaver_id || !startDate || !endDate) {
-      return res.status(400).json({ error: 'Missing required parameters: weaver_id, startDate, endDate' });
+    const factoryId = getFactoryId(req.user);
+    const weaverId = Number(weaver_id);
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (!Number.isInteger(weaverId) || weaverId < 1 || !startDate || !endDate || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      return res.status(400).json({ error: 'Valid weaver_id, startDate, and endDate are required' });
     }
+    const dayCount = Math.ceil((end.setHours(0, 0, 0, 0) - start.setHours(0, 0, 0, 0)) / 86400000) + 1;
+    if (dayCount > 31) return res.status(400).json({ error: 'Date range cannot exceed 31 days' });
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view efficiency' });
 
     // Get all looms assigned to this weaver
+    const weaver = await Employee.findOne({ _id: weaverId, factory_id: factoryId, type: 'Weaver' });
+    if (!weaver) return res.status(404).json({ error: 'Weaver not found in this factory' });
     const looms = await Loom.find({
       factory_id: factoryId,
-      assigned_weaver_id: weaver_id
+      assigned_weaver_id: weaverId
     }).select('_id');
 
     if (looms.length === 0) {
@@ -100,9 +132,10 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
     // Get efficiency logs for these looms in the date range
     const logs = await LoomLog.find({
       loom_id: { $in: loomIds },
+      factory_id: factoryId,
       timestamp: {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).getTime() + 24 * 60 * 60 * 1000)
+        $gte: start,
+        $lt: new Date(end.getTime() + 24 * 60 * 60 * 1000)
       },
       efficiency: { $ne: null }
     }).select('timestamp efficiency');
@@ -121,10 +154,10 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
 
     // Calculate daily averages
     const dailyEfficiency = [];
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    const rangeStart = new Date(startDate);
+    const rangeEnd = new Date(endDate);
     
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(rangeStart); d <= rangeEnd; d.setDate(d.getDate() + 1)) {
       const dateStr = d.toISOString().split('T')[0];
       const dayEfficiencies = efficiencyByDate[dateStr] || [];
       const avgEfficiency = dayEfficiencies.length > 0
@@ -150,6 +183,7 @@ router.get('/attendance', async (req, res) => {
     const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
     const canViewAll = await hasExplicitPermission(req.user, 'api:attendance.view_all');
     const date = req.query.date ? new Date(req.query.date) : new Date();
+    if (Number.isNaN(date.getTime())) return res.status(400).json({ error: 'Invalid attendance date' });
     date.setHours(0, 0, 0, 0);
 
     const query = { date: { $gte: date, $lt: new Date(date.getTime() + 24 * 60 * 60 * 1000) } };
@@ -160,12 +194,18 @@ router.get('/attendance', async (req, res) => {
       query.employee_id = employee?._id ?? -1;
     }
 
-    const attendance = await Attendance.find(query)
-      .populate('employee_id', 'name employee_id type')
-      .populate('assigned_loom_id', 'loom_number')
-      .sort({ punch_in: -1 });
+    const { page, limit, skip } = parsePagination(req.query);
+    const [attendance, total] = await Promise.all([
+      Attendance.find(query)
+        .populate('employee_id', 'name employee_id type')
+        .populate('assigned_loom_id', 'loom_number')
+        .sort({ punch_in: -1 })
+        .skip(skip)
+        .limit(limit),
+      Attendance.countDocuments(query),
+    ]);
 
-    res.json({ attendance });
+    res.json({ attendance, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
   } catch (error) {
     console.error('Get attendance error:', error);
     res.status(500).json({ error: 'Failed to fetch attendance' });
@@ -175,43 +215,49 @@ router.get('/attendance', async (req, res) => {
 // Process punch log (called by biometric machine)
 router.post('/punch', async (req, res) => {
   try {
-    const { employee_id, punch_type, timestamp, factory_id } = req.body;
+    const { employee_id, punch_type, timestamp } = req.body;
+    const factoryId = getFactoryId(req.user);
+    const employeeId = Number(employee_id);
+    const punchAt = timestamp ? new Date(timestamp) : new Date();
+    if (!Number.isInteger(employeeId) || employeeId < 1 || !['IN', 'OUT'].includes(punch_type) || Number.isNaN(punchAt.getTime())) {
+      return res.status(400).json({ error: 'Valid employee_id, punch_type, and timestamp are required' });
+    }
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to record punches' });
 
-    // Create punch log
+    // The authenticated user controls the factory boundary, not the request body.
+    const employee = await Employee.findOne({ _id: employeeId, factory_id: factoryId });
+    if (!employee) return res.status(404).json({ error: 'Employee not found' });
+    const employeeFactoryId = employee.factory_id?.id ?? employee.factory_id?._id ?? employee.factory_id;
+    if (Number(employeeFactoryId) !== Number(factoryId)) return res.status(403).json({ error: 'Employee is outside the authorized factory' });
+
     await PunchLog.create({
-      employee_id,
-      factory_id,
-      timestamp: timestamp || new Date(),
+      employee_id: employeeId,
+      factory_id: factoryId,
+      timestamp: punchAt,
       punch_type
     });
-
-    // Update attendance record
-    const employee = await Employee.findById(employee_id);
-    if (!employee) {
-      return res.status(404).json({ error: 'Employee not found' });
-    }
-
-    const today = new Date(timestamp || Date.now());
+    const today = new Date(punchAt);
     today.setHours(0, 0, 0, 0);
 
     let attendance = await Attendance.findOne({
-      employee_id,
+      employee_id: employeeId,
+      factory_id: factoryId,
       date: { $gte: today, $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000) }
     });
 
     if (!attendance) {
       attendance = await Attendance.create({
-        employee_id,
-        factory_id,
+        employee_id: employeeId,
+        factory_id: factoryId,
         date: today,
-        punch_in: punch_type === 'IN' ? timestamp : null,
-        punch_out: punch_type === 'OUT' ? timestamp : null
+        punch_in: punch_type === 'IN' ? punchAt : null,
+        punch_out: punch_type === 'OUT' ? punchAt : null
       });
     } else {
       if (punch_type === 'IN' && !attendance.punch_in) {
-        attendance.punch_in = timestamp;
+        attendance.punch_in = punchAt;
       } else if (punch_type === 'OUT') {
-        attendance.punch_out = timestamp;
+        attendance.punch_out = punchAt;
       }
 
       // Calculate total hours
@@ -233,12 +279,24 @@ router.post('/punch', async (req, res) => {
 // Weaver-Loom mapping
 router.post('/weaver-loom-mapping', checkRole(), async (req, res) => {
   try {
-    const { weaver_id, loom_id } = req.body;
+    const factoryId = getFactoryId(req.user);
+    const weaverId = Number(req.body.weaver_id);
+    const loomId = Number(req.body.loom_id);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to update mappings' });
+    if (!Number.isInteger(weaverId) || weaverId < 1 || !Number.isInteger(loomId) || loomId < 1) {
+      return res.status(400).json({ error: 'Valid weaver_id and loom_id are required' });
+    }
 
-    // Update loom
-    await Loom.findByIdAndUpdate(loom_id, {
-      assigned_weaver_id: weaver_id
-    });
+    const [loom, weaver] = await Promise.all([
+      Loom.findOne({ _id: loomId, factory_id: factoryId }),
+      Employee.findOne({ _id: weaverId, factory_id: factoryId, type: 'Weaver' }),
+    ]);
+    if (!loom || !weaver) return res.status(404).json({ error: 'Loom or weaver not found in this factory' });
+    await Loom.findOneAndUpdate(
+      { _id: loomId, factory_id: factoryId },
+      { assigned_weaver_id: weaverId },
+      { new: true }
+    );
 
     res.json({ message: 'Mapping updated successfully' });
   } catch (error) {
@@ -250,8 +308,9 @@ router.post('/weaver-loom-mapping', checkRole(), async (req, res) => {
 // Get current mappings
 router.get('/weaver-loom-mapping', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view mappings' });
+
     const looms = await Loom.find({
       factory_id: factoryId,
       assigned_weaver_id: { $ne: null }
