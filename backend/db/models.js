@@ -28,7 +28,7 @@ const models = {
   roles: create('roles', ['name', 'permissions', 'description'], { orderBy: { id: 'asc' } }),
   settings: create('settings', ['factory_id', 'shift_timings', 'thresholds', 'whatsapp', 'updated_at'], { orderBy: { id: 'asc' }, relations: { factory_id: 'factories' } }),
   user_sessions: create('user_sessions', ['user_id', 'session_token', 'expires_at'], { orderBy: { id: 'asc' } }),
-  users: create('users', ['user_id', 'email', 'password', 'name', 'picture', 'google_id', 'role_id', 'factory_id', 'phone', 'is_active', 'updated_at'], { orderBy: { created_at: 'desc' }, relations: { role_id: 'roles', factory_id: 'users_users_factory_idTofactories' } }),
+  users: create('users', ['user_id', 'email', 'password', 'name', 'picture', 'google_id', 'role_id', 'factory_id', 'phone', 'is_active', 'updated_at'], { orderBy: { created_at: 'desc' }, relations: { role_id: 'roles', factory_id: 'factories_users_factory_idTofactories' } }),
 };
 
 models.power_logs.aggregate = async (pipeline = []) => {

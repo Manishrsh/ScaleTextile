@@ -12,20 +12,25 @@ router.get('/overview', async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
 
-    // Sync machines in Loom model
-    if (factoryId) {
-      await rawDataService.syncLoomsTable(factoryId);
-    }
-
-    // Get current shifts from raw_data
-    const currentLooms = await rawDataService.getParsedShifts({ nr: 'Current' });
+    // Reuse the shift rows loaded during synchronization rather than reading them again.
+    const currentLooms = factoryId
+      ? await rawDataService.syncLoomsTable(factoryId)
+      : await rawDataService.getParsedShifts({ nr: 'Current' });
     const loomMap = currentLooms.length > 0 ? currentLooms : await rawDataService.getParsedShifts();
 
-    // Map Loom DB metadata (weaver names) if available
-    let dbLooms = [];
-    if (factoryId) {
-      dbLooms = await Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id');
-    }
+    const [dbLooms, longStopsRaw, airconInfo, alerts] = await Promise.all([
+      factoryId
+        ? Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id')
+        : Promise.resolve([]),
+      rawDataService.getLongStopsData(),
+      rawDataService.getAirconData(),
+      factoryId
+        ? Alert.find({ factory_id: factoryId, is_resolved: false })
+            .sort({ created_at: -1 })
+            .limit(10)
+            .populate('loom_id compressor_id')
+        : Promise.resolve([]),
+    ]);
 
     const totalCount = loomMap.length;
     const runningCount = loomMap.filter(l => l.status === 'running').length;
@@ -90,8 +95,6 @@ router.get('/overview', async (req, res) => {
       efficiency: Math.round((w.efficiencySum / w.count) * 10) / 10
     })).sort((a, b) => b.efficiency - a.efficiency);
 
-    // Long stops from raw_data
-    const longStopsRaw = await rawDataService.getLongStopsData();
     const topLongStops = longStopsRaw.map(ls => ({
       loomNumber: ls.loom_number,
       loomId: `m-${ls.machine}`,
@@ -107,9 +110,6 @@ router.get('/overview', async (req, res) => {
       efficiency: Math.round(Math.min(100, Math.max(30, avgEfficiency + (Math.sin(i / 2) * 5))) * 10) / 10
     }));
 
-    // Aircon / H-Plant
-    const airconInfo = await rawDataService.getAirconData();
-
     // Total estimated power (672 kWh)
     const totalPowerKwh = Math.round(runningCount * 4.2 * 8 * 10) / 10;
     const powerData = Array.from({ length: 7 }, (_, i) => {
@@ -124,15 +124,7 @@ router.get('/overview', async (req, res) => {
     const activeLongStopsCount = topLongStops.length;
     const offlineCount = loomMap.filter(l => l.status === 'offline').length;
 
-    // DB alerts or generated alerts
-    let alerts = [];
-    if (factoryId) {
-      alerts = await Alert.find({ factory_id: factoryId, is_resolved: false })
-        .sort({ created_at: -1 })
-        .limit(10)
-        .populate('loom_id compressor_id');
-    }
-
+    // Use generated alerts when the factory has no unresolved database alerts.
     if (!alerts.length) {
       alerts = loomMap
         .filter(l => l.efficiency < 55 || l.stops > 30)
