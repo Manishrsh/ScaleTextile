@@ -1168,14 +1168,16 @@ async function getLongStopsData(filters = {}) {
 }
 
 async function syncLoomsTable(factoryId) {
+  const currentShifts = await getParsedShifts({ nr: 'Current' });
+  if (!factoryId || !currentShifts.length) return currentShifts;
+
   try {
-    const currentShifts = await getParsedShifts({ nr: 'Current' });
-    if (!currentShifts.length) return;
+    const existingLooms = await Loom.find({ factory_id: factoryId });
+    const loomsByNumber = new Map(existingLooms.map((loom) => [loom.loom_number, loom]));
 
-    for (const shift of currentShifts) {
+    await Promise.all(currentShifts.map((shift) => {
       const loomNumber = `L-${shift.machine}`;
-      const existing = await Loom.findOne({ factory_id: factoryId, loom_number: loomNumber });
-
+      const existing = loomsByNumber.get(loomNumber);
       const loomData = {
         loom_number: loomNumber,
         factory_id: factoryId,
@@ -1188,15 +1190,15 @@ async function syncLoomsTable(factoryId) {
         last_online: new Date()
       };
 
-      if (existing) {
-        await Loom.findByIdAndUpdate(existing._id, loomData);
-      } else if (factoryId) {
-        await Loom.create(loomData);
-      }
-    }
+      return existing
+        ? Loom.findByIdAndUpdate(existing._id, loomData)
+        : Loom.create(loomData);
+    }));
   } catch (err) {
     console.error('Error syncing looms table:', err.message);
   }
+
+  return currentShifts;
 }
 
 module.exports = {

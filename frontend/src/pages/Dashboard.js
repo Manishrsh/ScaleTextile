@@ -67,67 +67,98 @@ function Dashboard({ user: initialUser }) {
   const [expandedMenus, setExpandedMenus] = useState([]);
   const [data, setData] = useState({});
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [requestVersion, setRequestVersion] = useState(0);
+  const forceRefreshMenu = React.useRef(null);
+  const responseCache = React.useRef(new Map());
   const menuItems = buildMenuTree(menuRecords, ICONS, SquaresFour);
 
   useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const response = await axios.get(`${API_URL}/api/auth/me`, {
-          withCredentials: true
-        });
-        setUser(response.data);
-        await fetchData(response.data);
-      } catch (error) {
+    if (user) return undefined;
+
+    const controller = new AbortController();
+    axios.get(`${API_URL}/api/auth/me`, {
+      withCredentials: true,
+      signal: controller.signal,
+    })
+      .then(({ data: userData }) => setUser(userData))
+      .catch((error) => {
+        if (controller.signal.aborted) return;
         console.error('Failed to fetch user:', error);
         navigate('/login');
-      }
-    };
+      });
 
-    const fetchData = async (userData = user) => {
-      setLoading(true);
-      try {
-        let endpoint = '';
-        switch(activeMenu) {
-          case 'Dashboard':
-            endpoint = '/api/dashboard/overview';
-            break;
-          case 'Loom Monitoring':
-            endpoint = '/api/looms';
-            break;
-          case 'Power Monitoring':
-            endpoint = '/api/power/factory-total?hours=24';
-            break;
-          case 'H-Plant Monitoring':
-            endpoint = '/api/hplant/trends?hours=24';
-            break;
-          case 'Compressor Monitoring':
-            endpoint = '/api/compressors';
-            break;
-          case 'Analytics':
-            endpoint = '/api/analytics/production?days=7';
-            break;
-          default:
-            setLoading(false);
-            return;
-        }
-        
-        const response = await axios.get(`${API_URL}${endpoint}`, {
-          withCredentials: true
-        });
-        setData(response.data);
-      } catch (error) {
-        console.error('Failed to fetch data:', error);
-      } finally {
+    return () => controller.abort();
+  }, [user, navigate]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+
+    let endpoint = '';
+    switch (activeMenu) {
+      case 'Dashboard':
+        endpoint = '/api/dashboard/overview';
+        break;
+      case 'Loom Monitoring':
+        endpoint = '/api/looms';
+        break;
+      case 'Power Monitoring':
+        endpoint = '/api/power/factory-total?hours=24';
+        break;
+      case 'H-Plant Monitoring':
+        endpoint = '/api/hplant/trends?hours=24';
+        break;
+      case 'Compressor Monitoring':
+        endpoint = '/api/compressors';
+        break;
+      case 'Analytics':
+        endpoint = '/api/analytics/production?days=7';
+        break;
+      default:
         setLoading(false);
-      }
-    };
-
-    if (!user) {
-      fetchUser();
-    } else {
-      fetchData();
+        setLoadError(false);
+        setData({});
+        return undefined;
     }
-  }, [activeMenu, user, navigate]);
+
+    const cacheKey = `${user.id || user.user_id || user.email}:${endpoint}`;
+    const cached = responseCache.current.get(cacheKey);
+    if (cached) setData(cached.data);
+    else setData({});
+    const forceRefresh = requestVersion > 0 && forceRefreshMenu.current === activeMenu;
+    if (forceRefresh) forceRefreshMenu.current = null;
+    if (cached && cached.expiresAt > Date.now() && !forceRefresh) {
+      setLoading(false);
+      setLoadError(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    axios.get(`${API_URL}${endpoint}`, {
+      withCredentials: true,
+      signal: controller.signal,
+    })
+      .then(({ data: responseData }) => {
+        responseCache.current.set(cacheKey, {
+          data: responseData,
+          expiresAt: Date.now() + 15_000,
+        });
+        setData(responseData);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.error('Failed to fetch data:', error);
+          setLoadError(true);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activeMenu, requestVersion, user]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -377,17 +408,34 @@ function Dashboard({ user: initialUser }) {
             <span className="dashboard-live-status"><span aria-hidden="true" />Live factory data</span>
           </header>
 
-          <div className="dashboard-content">{renderContent()}</div>
+          <div className={`dashboard-content${loading || loadError ? ' dashboard-content-is-loading' : ''}`} aria-busy={loading}>
+            <div className="dashboard-outlet-content">{renderContent()}</div>
+            {(loading || loadError) && (
+              <div className="dashboard-loading-overlay" role={loadError ? 'alert' : 'status'} aria-live="polite">
+                {loading ? (
+                  <>
+                    <span className="dashboard-loading-spinner" aria-hidden="true" />
+                    <span>Loading {activeMenu.toLowerCase()} data…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Couldn&apos;t load {activeMenu.toLowerCase()} data.</span>
+                    <button className="dashboard-retry-button" onClick={() => { forceRefreshMenu.current = activeMenu; setRequestVersion((version) => version + 1); }}>
+                      Try again
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </main>
     </div>
   );
 }
 
-function DashboardOverview({ data, loading }) {
+function DashboardOverview({ data }) {
   const navigate = useNavigate();
-
-  if (loading) return <LoadingSpinner />;
 
   // Extract data with real backend fallback mapping
   const totalFabric = data.totalFabricProduced !== undefined ? data.totalFabricProduced : (data.production?.total_meters || 0);
@@ -926,7 +974,7 @@ function formatDuration(secs) {
   return `${s}s`;
 }
 
-function LoomMonitoring({ data, loading }) {
+function LoomMonitoring({ data }) {
   const [filters, setFilters] = React.useState({
     date: '',
     shift: 'all',
@@ -1448,17 +1496,9 @@ function LoomMonitoring({ data, loading }) {
     alert('PDF export - Integration with jsPDF library needed');
   };
 
-  if (loading || loomsLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center p-16 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-4">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-600 border-t-transparent"></div>
-        <p className="text-sm font-semibold text-slate-600">Loading Loom Monitoring Data...</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
+    <div className={`loom-monitoring-outlet${loomsLoading ? ' is-loading' : ''}`} aria-busy={loomsLoading}>
+      <div className="loom-monitoring-content space-y-6">
       {/* Header Toolbar & Mode / Font Switchers */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1822,6 +1862,13 @@ function LoomMonitoring({ data, loading }) {
           onClose={() => setDrawerOpen(false)}
         />
       )}
+      </div>
+      {loomsLoading && (
+        <div className="dashboard-loading-overlay" role="status" aria-live="polite">
+          <span className="dashboard-loading-spinner" aria-hidden="true" />
+          <span>Loading Loom Monitoring data…</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1975,8 +2022,7 @@ function LoomDetailDrawer({ loom, timeline, onClose }) {
   );
 }
 
-function PowerMonitoring({ data, loading }) {
-  if (loading) return <LoadingSpinner />;
+function PowerMonitoring({ data }) {
   const powerData = data.power_data || [];
 
   const chartOption = {
@@ -2019,8 +2065,7 @@ function PowerMonitoring({ data, loading }) {
   );
 }
 
-function HPlantMonitoring({ data, loading }) {
-  if (loading) return <LoadingSpinner />;
+function HPlantMonitoring({ data }) {
   const trends = data.trends || [];
 
   const chartOption = {
@@ -2075,8 +2120,7 @@ function HPlantMonitoring({ data, loading }) {
   );
 }
 
-function CompressorMonitoring({ data, loading }) {
-  if (loading) return <LoadingSpinner />;
+function CompressorMonitoring({ data }) {
   const compressors = data.compressors || [];
 
   return (
@@ -2117,8 +2161,7 @@ function CompressorMonitoring({ data, loading }) {
   );
 }
 
-function Analytics({ data, loading }) {
-  if (loading) return <LoadingSpinner />;
+function Analytics({ data }) {
   const production = Array.isArray(data.production) ? data.production : [];
 
   const chartOption = {
@@ -2187,14 +2230,6 @@ function MetricRow({ label, value }) {
     <div className="flex justify-between items-center py-2 border-b border-slate-100 last:border-0">
       <span className="text-gray-500">{label}</span>
       <span className="text-xl font-bold font-mono" style={{ color: 'rgb(29, 78, 216)' }}>{value}</span>
-    </div>
-  );
-}
-
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div>
     </div>
   );
 }
