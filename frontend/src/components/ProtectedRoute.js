@@ -6,25 +6,29 @@ import { isRouteAllowed } from '../lib/navigation';
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function ProtectedRoute({ children }) {
-  const [access, setAccess] = useState({ status: 'loading', user: null });
+  const [access, setAccess] = useState({ status: 'loading', user: null, menus: [] });
   const location = useLocation();
 
   useEffect(() => {
     let isCurrent = true;
     const checkAccess = async () => {
-      setAccess({ status: 'loading', user: null });
       try {
         const userResponse = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
         const navigationResponse = await axios.get(`${API_URL}/api/settings/navigation`, { withCredentials: true });
-        const authorized = isRouteAllowed(navigationResponse.data.menus, location.pathname);
-        if (isCurrent) setAccess({ status: authorized ? 'allowed' : 'denied', user: userResponse.data });
+        if (isCurrent) {
+          setAccess({
+            status: 'ready',
+            user: userResponse.data,
+            menus: Array.isArray(navigationResponse.data.menus) ? navigationResponse.data.menus : [],
+          });
+        }
       } catch (error) {
-        if (isCurrent) setAccess({ status: error.response?.status === 401 ? 'unauthenticated' : 'denied', user: null });
+        if (isCurrent) setAccess({ status: error.response?.status === 401 ? 'unauthenticated' : 'denied', user: null, menus: [] });
       }
     };
     checkAccess();
     return () => { isCurrent = false; };
-  }, [location.pathname]);
+  }, []);
 
   if (access.status === 'loading') {
     return (
@@ -35,7 +39,7 @@ function ProtectedRoute({ children }) {
   }
 
   if (access.status === 'unauthenticated') return <Navigate to="/login" replace state={{ from: location }} />;
-  if (access.status !== 'allowed') {
+  if (access.status !== 'ready' || !isRouteAllowed(access.menus, location.pathname)) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[#f3f8fe] p-6">
         <section role="alert" className="max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center shadow-sm">
