@@ -33,10 +33,16 @@ const createSession = async (userId) => {
 // Register
 router.post('/register', async (req, res) => {
   try {
-    const { email, password, name, role = 'Weaver' } = req.body;
+    const { email, password, name } = req.body || {};
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 255 ||
+        typeof password !== 'string' || password.length < 8 || password.length > 128 ||
+        typeof name !== 'string' || !name.trim() || name.length > 100) {
+      return res.status(400).json({ error: 'Valid email, name, and password (8–128 characters) are required' });
+    }
 
     // Check if user exists
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }
@@ -44,17 +50,17 @@ router.post('/register', async (req, res) => {
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Get role
-    let roleDoc = await Role.findOne({ name: role });
+    // Public registration always receives the least-privileged standard role.
+    const roleDoc = await Role.findOne({ name: 'Weaver' });
     if (!roleDoc) {
-      roleDoc = await Role.findOne({ name: 'Weaver' });
+      return res.status(503).json({ error: 'Registration is temporarily unavailable' });
     }
 
     // Create user
     const userId = generateUserId();
     const newUser = await User.create({
       user_id: userId,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
       name,
       role_id: roleDoc._id
@@ -88,10 +94,13 @@ router.post('/register', async (req, res) => {
 // Login
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
 
     // Find user
-    const user = await User.findOne({ email }).populate('role_id');
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).populate('role_id');
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -142,8 +151,8 @@ router.post('/login', async (req, res) => {
 router.post('/session', async (req, res) => {
   try {
     const sessionId = req.headers['x-session-id'];
-    if (!sessionId) {
-      return res.status(400).json({ error: 'Session ID required' });
+    if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 4096) {
+      return res.status(400).json({ error: 'Valid session ID required' });
     }
 
     // Call Emergent Auth API
@@ -154,10 +163,17 @@ router.post('/session', async (req, res) => {
       }
     );
 
-    const { email, name, picture } = response.data;
+    const identity = response.data;
+    const email = typeof identity?.email === 'string' ? identity.email.trim().toLowerCase() : '';
+    const name = typeof identity?.name === 'string' ? identity.name.trim() : '';
+    const picture = typeof identity?.picture === 'string' ? identity.picture : null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255 || !name || name.length > 100) {
+      return res.status(401).json({ error: 'OAuth identity is invalid' });
+    }
 
     // Find or create user
     let user = await User.findOne({ email });
+    if (user && !user.is_active) return res.status(403).json({ error: 'Account is inactive' });
     
     if (!user) {
       // Get default role
@@ -178,13 +194,13 @@ router.post('/session', async (req, res) => {
         email,
         name,
         picture,
-        google_id: response.data.id,
+        google_id: String(identity.id || ''),
         role_id: roleDoc._id
       });
     } else {
       // Update existing user
       if (!user.google_id) {
-        user.google_id = response.data.id;
+        user.google_id = String(identity.id || '');
       }
       if (picture && picture !== user.picture) {
         user.picture = picture;

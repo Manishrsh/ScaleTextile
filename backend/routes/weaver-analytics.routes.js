@@ -6,21 +6,23 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 
 router.use(authenticateUser);
 
+const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+
 // GET /api/analytics/weaver-performance
 router.get('/weaver-performance', async (req, res) => {
   try {
-    const { date, shift, weaverId } = req.query;
-
-    if (!date || !shift || !weaverId) {
-      return res.status(400).json({ error: 'Missing required parameters' });
-    }
-
-    // 1. Determine Shift Start and End Times
+    const { date, shift, weaverId: requestedWeaverId } = req.query;
+    const factoryId = getFactoryId(req.user);
+    const weaverId = Number(requestedWeaverId);
     const shiftStart = new Date(date);
-    let startHour = 6; // Default Shift A (06:00)
+    if (!date || !['A', 'B', 'C'].includes(shift) || !Number.isInteger(weaverId) || weaverId < 1 || Number.isNaN(shiftStart.getTime())) {
+      return res.status(400).json({ error: 'Valid date, shift, and weaverId are required' });
+    }
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view analytics' });
 
-    if (shift === 'B') startHour = 14; // Shift B (14:00)
-    if (shift === 'C') startHour = 22; // Shift C (22:00)
+    let startHour = 6;
+    if (shift === 'B') startHour = 14;
+    if (shift === 'C') startHour = 22;
 
     shiftStart.setHours(startHour, 0, 0, 0);
     
@@ -28,7 +30,7 @@ router.get('/weaver-performance', async (req, res) => {
     shiftEnd.setHours(shiftStart.getHours() + 8);
 
     // 2. Find Looms currently assigned to this Weaver
-    const looms = await Loom.find({ assigned_weaver_id: weaverId }).select('_id');
+    const looms = await Loom.find({ factory_id: factoryId, assigned_weaver_id: weaverId }).select('_id');
     const loomIds = looms.map(l => l._id);
 
     if (loomIds.length === 0) {
@@ -40,6 +42,7 @@ router.get('/weaver-performance', async (req, res) => {
     const aggregation = [
       {
         $match: {
+          factory_id: factoryId,
           loom_id: { $in: loomIds },
           timestamp: { $gte: shiftStart, $lt: shiftEnd }
         }

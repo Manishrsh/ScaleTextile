@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { authenticateUser, authorizeApi, checkPermission, permissionForRequest } = require('../middleware/auth.middleware');
 const { prisma } = require('../db');
+const UserSession = require('../models/UserSession.model');
+const User = require('../models/User.model');
 
 function responseRecorder() {
   return {
@@ -12,12 +14,41 @@ function responseRecorder() {
   };
 }
 
-test('authentication middleware reuses the user already loaded for this request', async () => {
+test('authentication middleware does not trust a pre-populated user object', async () => {
   const res = responseRecorder();
-  const req = { user: { user_id: 'user-1' } };
-  let continued = false;
-  await authenticateUser(req, res, () => { continued = true; });
-  assert.equal(continued, true);
+  await authenticateUser({ user: { user_id: 'forged-user' } }, res, () => assert.fail('must not continue'));
+  assert.equal(res.statusCode, 401);
+});
+
+test('authentication middleware reuses a user verified earlier in the same request', async (context) => {
+  const originalSessionFind = UserSession.findOne;
+  const originalUserFind = User.findOne;
+  context.after(() => {
+    UserSession.findOne = originalSessionFind;
+    User.findOne = originalUserFind;
+  });
+
+  let sessionLookups = 0;
+  let userLookups = 0;
+  const user = { user_id: 'user-1', is_active: true };
+  UserSession.findOne = async () => {
+    sessionLookups += 1;
+    return { user_id: 'user-1', expires_at: new Date(Date.now() + 60_000) };
+  };
+  User.findOne = () => {
+    userLookups += 1;
+    return { populate: async () => user };
+  };
+
+  const req = { cookies: { session_token: 'valid-test-token' } };
+  const res = responseRecorder();
+  let continued = 0;
+  await authenticateUser(req, res, () => { continued += 1; });
+  await authenticateUser(req, res, () => { continued += 1; });
+
+  assert.equal(continued, 2);
+  assert.equal(sessionLookups, 1);
+  assert.equal(userLookups, 1);
   assert.equal(res.statusCode, 200);
 });
 
@@ -52,9 +83,9 @@ test('resource policy resolves action from method and protected router', () => {
 });
 
 test('API authorization returns 403 when the requested action is not granted', async (context) => {
-  const original = prisma.role_permissions.findMany;
-  context.after(() => { prisma.role_permissions.findMany = original; });
-  prisma.role_permissions.findMany = async () => [];
+  const original = prisma.role_permissions.findFirst;
+  context.after(() => { prisma.role_permissions.findFirst = original; });
+  prisma.role_permissions.findFirst = async () => null;
   const res = responseRecorder();
   await authorizeApi({
     method: 'DELETE', baseUrl: '/api/groups', path: '/7',
@@ -64,12 +95,12 @@ test('API authorization returns 403 when the requested action is not granted', a
 });
 
 test('repeated permission middleware checks reuse the request result', async (context) => {
-  const original = prisma.role_permissions.findMany;
-  context.after(() => { prisma.role_permissions.findMany = original; });
+  const original = prisma.role_permissions.findFirst;
+  context.after(() => { prisma.role_permissions.findFirst = original; });
   let databaseCalls = 0;
-  prisma.role_permissions.findMany = async () => {
+  prisma.role_permissions.findFirst = async () => {
     databaseCalls += 1;
-    return [{ permission: { code: 'api:users.view' } }];
+    return { permission: { code: 'api:users.view' } };
   };
 
   const req = { user: { role_id: { id: 23, is_active: true, permissions: { apis: [] } } } };
@@ -83,9 +114,9 @@ test('repeated permission middleware checks reuse the request result', async (co
 });
 
 test('normalized grant authorizes the intended API action', async (context) => {
-  const original = prisma.role_permissions.findMany;
-  context.after(() => { prisma.role_permissions.findMany = original; });
-  prisma.role_permissions.findMany = async () => [{ permission: { code: 'api:looms.view' } }];
+  const original = prisma.role_permissions.findFirst;
+  context.after(() => { prisma.role_permissions.findFirst = original; });
+  prisma.role_permissions.findFirst = async () => ({ permission: { code: 'api:looms.view' } });
   const res = responseRecorder();
   let continued = false;
   await authorizeApi({

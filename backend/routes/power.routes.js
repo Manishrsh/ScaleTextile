@@ -7,11 +7,17 @@ const Compressor = require('../models/Compressor.model');
 
 router.use(authenticateUser);
 
+const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+
 // Get total factory power usage
 router.get('/factory-total', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const hours = parseInt(req.query.hours) || 24;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const hours = req.query.hours === undefined ? 24 : Number(req.query.hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      return res.status(400).json({ error: 'hours must be an integer between 1 and 720' });
+    }
     const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
 
     const powerData = await PowerLog.aggregate([
@@ -43,8 +49,12 @@ router.get('/factory-total', async (req, res) => {
 // Get loom-wise power usage
 router.get('/loom-wise', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const hours = parseInt(req.query.hours) || 24;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const hours = req.query.hours === undefined ? 24 : Number(req.query.hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      return res.status(400).json({ error: 'hours must be an integer between 1 and 720' });
+    }
     const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
 
     const loomPower = await PowerLog.aggregate([
@@ -76,12 +86,16 @@ router.get('/loom-wise', async (req, res) => {
 // Get phase imbalance alerts
 router.get('/phase-imbalance', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const threshold = parseFloat(req.query.threshold) || 10;
-    
-    const recentLogs = await PowerLog.find({
-      factory_id: factoryId
-    }).sort({ timestamp: -1 }).limit(100);
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const threshold = req.query.threshold === undefined ? 10 : Number(req.query.threshold);
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+      return res.status(400).json({ error: 'threshold must be between 0 and 100' });
+    }
+
+    const recentLogs = await PowerLog.find({ factory_id: factoryId })
+      .sort({ timestamp: -1 })
+      .limit(100);
 
     const imbalances = recentLogs.filter(log => {
       if (!log.phase_r || !log.phase_y || !log.phase_b) return false;
@@ -109,8 +123,12 @@ router.get('/phase-imbalance', async (req, res) => {
 // Get compressor power usage
 router.get('/compressor-wise', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id;
-    const hours = parseInt(req.query.hours) || 24;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const hours = req.query.hours === undefined ? 24 : Number(req.query.hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      return res.status(400).json({ error: 'hours must be an integer between 1 and 720' });
+    }
     const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
 
     const compressorPower = await PowerLog.aggregate([

@@ -38,6 +38,49 @@ models.power_logs.aggregate = async (pipeline = []) => {
 
   const dateExpression = group._id?.$dateToString;
   const groupField = typeof group._id === 'string' && group._id.startsWith('$') ? group._id.slice(1) : null;
+  const factoryId = Number(match.factory_id);
+  const start = match.timestamp?.$gte;
+  if (Number.isInteger(factoryId) && start instanceof Date && dateExpression) {
+    const results = await prisma.$queryRaw`
+      SELECT
+        TO_CHAR(DATE_TRUNC('hour', "timestamp" AT TIME ZONE 'UTC'), 'YYYY-MM-DD HH24:00') AS "_id",
+        COALESCE(SUM(total_kwh), 0)::float8 AS total_kwh,
+        AVG(frequency)::float8 AS avg_freq
+      FROM power_logs
+      WHERE factory_id = ${factoryId}
+        AND "timestamp" >= ${start}::timestamptz
+      GROUP BY 1
+      ORDER BY 1
+    `;
+    return results.map((row) => ({
+      _id: row._id,
+      total_kwh: Number(row.total_kwh),
+      avg_freq: row.avg_freq == null ? null : Number(row.avg_freq),
+    }));
+  }
+
+  if (Number.isInteger(factoryId) && start instanceof Date && ['loom_id', 'compressor_id'].includes(groupField)) {
+    const results = groupField === 'loom_id'
+      ? await prisma.$queryRaw`
+          SELECT loom_id AS "_id", COALESCE(SUM(total_kwh), 0)::float8 AS total_kwh
+          FROM power_logs
+          WHERE factory_id = ${factoryId}
+            AND "timestamp" >= ${start}::timestamptz
+            AND loom_id IS NOT NULL
+          GROUP BY loom_id
+          ORDER BY total_kwh DESC
+        `
+      : await prisma.$queryRaw`
+          SELECT compressor_id AS "_id", COALESCE(SUM(total_kwh), 0)::float8 AS total_kwh
+          FROM power_logs
+          WHERE factory_id = ${factoryId}
+            AND "timestamp" >= ${start}::timestamptz
+            AND compressor_id IS NOT NULL
+          GROUP BY compressor_id
+        `;
+    return results.map((row) => ({ _id: Number(row._id), total_kwh: Number(row.total_kwh) }));
+  }
+
   const rows = await prisma.power_logs.findMany({
     where: translateFilter(match),
     select: { timestamp: true, total_kwh: true, frequency: true, loom_id: true, compressor_id: true },
@@ -78,6 +121,33 @@ models.loom_logs.aggregate = async (pipeline = []) => {
   const subtract = pipeline.find((stage) => stage.$addFields?.hoursSinceStart)?.$addFields.hoursSinceStart.$floor.$divide[0].$subtract;
   const shiftStart = subtract?.[1] instanceof Date ? subtract[1] : new Date(subtract?.[1]);
   const intervalMilliseconds = pipeline.find((stage) => stage.$addFields?.intervalIndex)?.$addFields.intervalIndex.$floor.$divide[1] || 7200000;
+  const loomIds = match.loom_id?.$in;
+  const start = match.timestamp?.$gte;
+  const end = match.timestamp?.$lt;
+  const factoryId = Number(match.factory_id);
+  if (Array.isArray(loomIds) && loomIds.length && start instanceof Date && end instanceof Date && Number.isInteger(factoryId)) {
+    const intervalSeconds = intervalMilliseconds / 1000;
+    const buckets = await prisma.$queryRaw`
+      SELECT
+        FLOOR(EXTRACT(EPOCH FROM ("timestamp" - ${shiftStart}::timestamptz)) / ${intervalSeconds})::int AS "_id",
+        COALESCE(AVG(efficiency), 0)::float8 AS "avgEfficiency",
+        COALESCE(SUM(picks), 0)::float8 AS "totalProduction",
+        COUNT(*) FILTER (WHERE status = 'stopped')::int AS "totalStops"
+      FROM loom_logs
+      WHERE factory_id = ${factoryId}
+        AND loom_id = ANY(${loomIds}::int[])
+        AND "timestamp" >= ${start}::timestamptz
+        AND "timestamp" < ${end}::timestamptz
+      GROUP BY 1
+      ORDER BY 1
+    `;
+    return buckets.map((bucket) => ({
+      _id: Number(bucket._id),
+      avgEfficiency: Number(bucket.avgEfficiency),
+      totalProduction: Number(bucket.totalProduction),
+      totalStops: Number(bucket.totalStops),
+    }));
+  }
   const rows = await prisma.loom_logs.findMany({
     where: translateFilter(match),
     select: { timestamp: true, efficiency: true, picks: true, status: true },
