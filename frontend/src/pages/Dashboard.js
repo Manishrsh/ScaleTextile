@@ -661,234 +661,215 @@ function DashboardOverview({ data, loading }) {
 }
 // Chart Option Functions
 
-function getProductionEfficiencyChart(data) {
-  const groupNames = data.map(d => d.group || 'Unknown');
-  const fabricLengths = data.map(d => d.fabricLength || 0);
-  const efficiencies = data.map(d => d.efficiency || 0);
+const chartPalette = {
+  ink: '#17324d',
+  muted: '#718496',
+  grid: '#e8eef3',
+  blue: '#3978a8',
+  teal: '#2c9b88',
+  surface: '#ffffff'
+};
 
+function getChartBaseOptions() {
   return {
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['Production (m)', 'Efficiency (%)'], bottom: 0 },
-    xAxis: {
-      type: 'category',
-      data: groupNames,
-      axisLabel: { interval: 0, rotate: 0 }
+    animationDuration: 650,
+    animationEasing: 'cubicOut',
+    textStyle: { fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif', color: chartPalette.muted },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: chartPalette.ink,
+      borderWidth: 0,
+      padding: [10, 12],
+      textStyle: { color: chartPalette.surface, fontSize: 12 },
+      axisPointer: { type: 'line', lineStyle: { color: '#9aafbf', type: 'dashed' } }
     },
+    grid: { left: 12, right: 16, top: 28, bottom: 22, containLabel: true },
+    xAxis: {
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: chartPalette.muted, fontSize: 11, margin: 12 },
+      splitLine: { show: false }
+    },
+    yAxis: {
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: chartPalette.muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: chartPalette.grid, type: 'dashed' } }
+    }
+  };
+}
+
+function getProductionEfficiencyChart(data) {
+  const base = getChartBaseOptions();
+  return {
+    ...base,
+    tooltip: {
+      ...base.tooltip,
+      formatter: (items) => items.map((item) => `${item.marker} ${item.seriesName}: ${Number(item.value).toLocaleString()}${item.seriesName.includes('Efficiency') ? '%' : ' m'}`).join('<br/>')
+    },
+    legend: {
+      data: ['Production (m)', 'Efficiency (%)'],
+      top: 0,
+      right: 8,
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { color: chartPalette.muted, fontSize: 11 }
+    },
+    xAxis: { ...base.xAxis, type: 'category', data: data.map(d => d.group || 'Unknown'), boundaryGap: true },
     yAxis: [
-      { type: 'value', name: 'Fabric (m)', position: 'left' },
-      { type: 'value', name: 'Efficiency (%)', position: 'right', max: 100 }
+      { ...base.yAxis, type: 'value', name: 'Fabric (m)', nameTextStyle: { color: chartPalette.muted, fontSize: 10 } },
+      { ...base.yAxis, type: 'value', name: 'Efficiency (%)', max: 100, splitLine: { show: false }, nameTextStyle: { color: chartPalette.muted, fontSize: 10 } }
     ],
     series: [
       {
         name: 'Production (m)',
         type: 'bar',
-        data: fabricLengths,
-        itemStyle: { color: 'rgb(29, 78, 216)' },
+        data: data.map(d => d.fabricLength || 0),
+        barMaxWidth: 28,
+        itemStyle: { color: chartPalette.blue, borderRadius: [5, 5, 0, 0] },
+        emphasis: { itemStyle: { color: chartPalette.teal } },
         yAxisIndex: 0
       },
       {
         name: 'Efficiency (%)',
         type: 'line',
-        data: efficiencies,
-        smooth: true,
-        itemStyle: { color: '#10b981' },
+        data: data.map(d => d.efficiency || 0),
+        smooth: 0.35,
+        symbol: 'circle',
+        symbolSize: 7,
+        lineStyle: { width: 3, color: chartPalette.teal },
+        itemStyle: { color: chartPalette.teal, borderColor: chartPalette.surface, borderWidth: 2 },
         yAxisIndex: 1
       }
     ],
-    grid: { left: '3%', right: '8%', top: '10%', bottom: '15%', containLabel: true }
+    grid: { left: 16, right: 24, top: 42, bottom: 20, containLabel: true }
   };
 }
 
 function getEfficiencyGaugeChart(efficiency) {
+  const value = Math.max(0, Math.min(Number(efficiency) || 0, 100));
   return {
-    tooltip: { trigger: 'item' },
-    series: [
-      {
-        type: 'gauge',
-        radius: '85%',
-        center: ['50%', '50%'],
-        min: 0,
-        max: 100,
-        splitNumber: 5,
-        axisLine: {
-          lineStyle: {
-            width: 10,
-            color: [
-              [0.3, '#ef4444'],
-              [0.7, '#f59e0b'],
-              [1, '#10b981']
-            ]
-          }
-        },
-        pointer: {
-          itemStyle: {
-            color: 'auto'
-          }
-        },
-        axisTick: {
-          distance: -10,
-          length: 8,
-          lineStyle: {
-            color: '#fff',
-            width: 2
-          }
-        },
-        splitLine: {
-          distance: -10,
-          length: 10,
-          lineStyle: {
-            color: '#fff',
-            width: 4
-          }
-        },
-        axisLabel: {
-          color: 'rgb(79, 90, 102)',
-          distance: 5,
-          fontSize: 10
-        },
-        detail: {
-          valueAnimation: true,
-          formatter: '{value}%',
-          color: 'rgb(29, 78, 216)',
-          fontSize: 24,
-          fontWeight: 'bold'
-        },
-        data: [{ value: efficiency, name: 'Efficiency' }]
-      }
-    ]
+    animationDuration: 850,
+    series: [{
+      type: 'gauge',
+      radius: '88%',
+      center: ['50%', '55%'],
+      startAngle: 210,
+      endAngle: -30,
+      min: 0,
+      max: 100,
+      splitNumber: 4,
+      progress: { show: true, width: 15, roundCap: true, itemStyle: { color: chartPalette.teal } },
+      axisLine: { lineStyle: { width: 15, color: [[1, chartPalette.grid]], cap: 'round' } },
+      pointer: { show: false },
+      axisTick: { show: false },
+      splitLine: { show: false },
+      axisLabel: { distance: 20, color: chartPalette.muted, fontSize: 10 },
+      anchor: { show: false },
+      title: { show: true, offsetCenter: [0, '35%'], color: chartPalette.muted, fontSize: 12 },
+      detail: {
+        valueAnimation: true,
+        offsetCenter: [0, '-5%'],
+        formatter: '{value}%',
+        color: chartPalette.ink,
+        fontSize: 34,
+        fontWeight: 700
+      },
+      data: [{ value, name: 'Average efficiency' }]
+    }]
   };
 }
 
 function getLoomGroupChartOption(data) {
+  const base = getChartBaseOptions();
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: data.map(d => d.group || 'Unknown'),
-      axisLabel: { interval: 0, rotate: 45 }
-    },
-    yAxis: { type: 'value', name: 'Fabric Length (m)' },
-    series: [{
-      type: 'bar',
-      data: data.map(d => d.fabricLength || 0),
-      itemStyle: { color: 'rgb(29, 78, 216)' },
-      emphasis: { itemStyle: { color: 'rgb(59, 130, 246)' } }
-    }],
-    grid: { left: '3%', right: '3%', top: '10%', bottom: '15%', containLabel: true }
+    ...base,
+    xAxis: { ...base.xAxis, type: 'category', data: data.map(d => d.group || 'Unknown'), axisLabel: { ...base.xAxis.axisLabel, rotate: 35 } },
+    yAxis: { ...base.yAxis, type: 'value', name: 'Fabric length (m)' },
+    series: [{ type: 'bar', data: data.map(d => d.fabricLength || 0), barMaxWidth: 30, itemStyle: { color: chartPalette.blue, borderRadius: [5, 5, 0, 0] }, emphasis: { itemStyle: { color: chartPalette.teal } } }]
   };
 }
 
 function getDailyProductionChartOption(data) {
-  const dates = data.length > 0 ? data.map(d => d.date || '') : [];
-  const values = data.length > 0 ? data.map(d => d.fabricLength || 0) : [];
-
+  const base = getChartBaseOptions();
+  const dates = data.map(d => d.date || '');
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: dates,
-      axisLabel: { interval: Math.floor(dates.length / 7) || 0 }
-    },
-    yAxis: { type: 'value', name: 'Fabric (m)' },
+    ...base,
+    xAxis: { ...base.xAxis, type: 'category', data: dates, axisLabel: { ...base.xAxis.axisLabel, interval: Math.floor(dates.length / 7) || 0 } },
+    yAxis: { ...base.yAxis, type: 'value', name: 'Fabric (m)' },
     series: [{
-      type: 'line',
-      data: values,
-      smooth: true,
-      itemStyle: { color: 'rgb(29, 78, 216)' },
-      areaStyle: { color: 'rgba(29, 78, 216, 0.2)' }
-    }],
-    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+      type: 'line', data: data.map(d => d.fabricLength || 0), smooth: 0.35, showSymbol: false,
+      lineStyle: { width: 3, color: chartPalette.blue },
+      itemStyle: { color: chartPalette.blue },
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(57,120,168,0.24)' }, { offset: 1, color: 'rgba(57,120,168,0.02)' }] } }
+    }]
   };
 }
 
 function getEnergyTrendChartOption(data) {
-  const dates = data.length > 0 ? data.map(d => d.date || '') : [];
-  const values = data.length > 0 ? data.map(d => d.kWh || 0) : [];
-
+  const base = getChartBaseOptions();
+  const dates = data.map(d => d.date || '');
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: dates,
-      axisLabel: { interval: Math.floor(dates.length / 7) || 0 }
-    },
-    yAxis: { type: 'value', name: 'kWh' },
+    ...base,
+    xAxis: { ...base.xAxis, type: 'category', data: dates, axisLabel: { ...base.xAxis.axisLabel, interval: Math.floor(dates.length / 7) || 0 } },
+    yAxis: { ...base.yAxis, type: 'value', name: 'kWh' },
     series: [{
-      type: 'line',
-      data: values,
-      smooth: true,
-      itemStyle: { color: '#f59e0b' },
-      areaStyle: { color: 'rgba(245, 158, 11, 0.2)' }
-    }],
-    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+      type: 'line', data: data.map(d => d.kWh || 0), smooth: 0.35, showSymbol: false,
+      lineStyle: { width: 3, color: chartPalette.teal },
+      itemStyle: { color: chartPalette.teal },
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(44,155,136,0.22)' }, { offset: 1, color: 'rgba(44,155,136,0.02)' }] } }
+    }]
   };
 }
 
 function getArticleChartOption(data) {
+  const base = getChartBaseOptions();
   const topArticles = data.slice(0, 8);
-
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'value',
-      name: 'Fabric Produced (m)'
-    },
-    yAxis: {
-      type: 'category',
-      data: topArticles.map(d => d.article || 'Unknown'),
-      axisLabel: { width: 100, truncate: true }
-    },
+    ...base,
+    tooltip: { ...base.tooltip, axisPointer: { type: 'shadow' } },
+    xAxis: { ...base.xAxis, type: 'value', name: 'Fabric produced (m)' },
+    yAxis: { ...base.yAxis, type: 'category', data: topArticles.map(d => d.article || 'Unknown'), inverse: true, axisLabel: { ...base.yAxis.axisLabel, width: 100, overflow: 'truncate' } },
     series: [{
-      type: 'bar',
-      data: topArticles.map(d => d.fabricLength || 0),
-      itemStyle: { color: '#10b981' },
-      emphasis: { itemStyle: { color: '#059669' } }
+      type: 'bar', data: topArticles.map(d => d.fabricLength || 0), barMaxWidth: 20,
+      itemStyle: { color: chartPalette.blue, borderRadius: [0, 5, 5, 0] },
+      emphasis: { itemStyle: { color: chartPalette.teal } },
+      label: { show: true, position: 'right', color: chartPalette.muted, fontSize: 10, formatter: ({ value }) => Number(value).toLocaleString() }
     }],
-    grid: { left: '10%', right: '3%', top: '3%', bottom: '3%', containLabel: true }
+    grid: { left: 8, right: 38, top: 18, bottom: 18, containLabel: true }
   };
 }
 
 function getWeaverChartOption(data) {
+  const base = getChartBaseOptions();
   const topWeavers = data.slice(0, 10);
-
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: topWeavers.map(d => d.weaver || 'Unknown'),
-      axisLabel: { interval: 0, rotate: 45 }
-    },
-    yAxis: { type: 'value', name: 'Efficiency (%)', max: 100 },
+    ...base,
+    tooltip: { ...base.tooltip, axisPointer: { type: 'shadow' }, formatter: (items) => `${items[0].name}<br/>Efficiency: ${items[0].value}%` },
+    xAxis: { ...base.xAxis, type: 'category', data: topWeavers.map(d => d.weaver || 'Unknown'), axisLabel: { ...base.xAxis.axisLabel, interval: 0, rotate: 30 } },
+    yAxis: { ...base.yAxis, type: 'value', name: 'Efficiency (%)', max: 100 },
     series: [{
-      type: 'bar',
-      data: topWeavers.map(d => d.efficiency || 0),
-      itemStyle: { color: '#8b5cf6' },
-      emphasis: { itemStyle: { color: '#7c3aed' } }
+      type: 'bar', data: topWeavers.map(d => d.efficiency || 0), barMaxWidth: 24,
+      itemStyle: { color: chartPalette.teal, borderRadius: [5, 5, 0, 0] },
+      emphasis: { itemStyle: { color: chartPalette.blue } }
     }],
-    grid: { left: '3%', right: '3%', top: '10%', bottom: '15%', containLabel: true }
+    grid: { left: 16, right: 12, top: 28, bottom: 38, containLabel: true }
   };
 }
 
 function getHourlyEfficiencyChartOption(data) {
-  const hours = data.length > 0 ? data.map((_, i) => `${i}:00`) : [];
-  const values = data.length > 0 ? data.map(d => d.efficiency || 0) : [];
-
+  const base = getChartBaseOptions();
   return {
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: hours
-    },
-    yAxis: { type: 'value', name: 'Efficiency (%)', max: 100 },
+    ...base,
+    xAxis: { ...base.xAxis, type: 'category', data: data.map((_, i) => `${String(i).padStart(2, '0')}:00`), axisLabel: { ...base.xAxis.axisLabel, interval: 2 } },
+    yAxis: { ...base.yAxis, type: 'value', name: 'Efficiency (%)', min: 0, max: 100 },
     series: [{
-      type: 'line',
-      data: values,
-      smooth: true,
-      itemStyle: { color: 'rgb(29, 78, 216)' },
-      areaStyle: { color: 'rgba(29, 78, 216, 0.3)' },
-      emphasis: { focus: 'series' }
-    }],
-    grid: { left: '3%', right: '3%', top: '10%', bottom: '10%', containLabel: true }
+      type: 'line', data: data.map(d => d.efficiency || 0), smooth: 0.35, showSymbol: false,
+      lineStyle: { width: 3, color: chartPalette.blue },
+      itemStyle: { color: chartPalette.blue },
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(57,120,168,0.22)' }, { offset: 1, color: 'rgba(57,120,168,0.02)' }] } },
+      markLine: { silent: true, symbol: 'none', lineStyle: { color: chartPalette.teal, type: 'dashed', width: 1 }, label: { formatter: 'Target 80%', color: chartPalette.teal, fontSize: 10 }, data: [{ yAxis: 80 }] }
+    }]
   };
 }
 
