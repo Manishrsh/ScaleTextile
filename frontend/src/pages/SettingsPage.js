@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Pencil, Trash, Check, X, Plus, UserPlus, Clock, SlidersHorizontal, WhatsappLogo, ShieldCheck } from '@phosphor-icons/react';
+import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -109,9 +110,7 @@ function SettingsPage({ activeTab }) {
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       {loading ? (
-        <div className="flex items-center justify-center p-16">
-          <div className="animate-spin rounded-full h-10 w-10 border-3 border-blue-600 border-t-transparent"></div>
-        </div>
+        <LoadingScreen label={activeTab === 'roles' ? 'Loading roles...' : 'Loading settings...'} />
       ) : activeTab === 'shifts' ? (
         <ShiftSettings settings={settings} onUpdateSettings={setSettings} />
       ) : activeTab === 'thresholds' ? (

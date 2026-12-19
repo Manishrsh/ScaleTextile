@@ -13,6 +13,7 @@ const powerRoutes = require('./routes/power.routes');
 const hplantRoutes = require('./routes/hplant.routes');
 const compressorRoutes = require('./routes/compressor.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
+const weaverAnalyticsRoutes = require('./routes/weaver-analytics.routes');
 const orderRoutes = require('./routes/order.routes');
 const transactionRoutes = require('./routes/transaction.routes');
 const reportRoutes = require('./routes/report.routes');
@@ -63,6 +64,7 @@ const protectedRoutes = [
   ['/api/hplant', hplantRoutes],
   ['/api/compressors', compressorRoutes],
   ['/api/analytics', analyticsRoutes],
+  ['/api/analytics', weaverAnalyticsRoutes],
   ['/api/orders', orderRoutes],
   ['/api/transactions', transactionRoutes],
   ['/api/reports', reportRoutes],

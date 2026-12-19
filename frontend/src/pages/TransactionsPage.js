@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -16,6 +17,12 @@ function TransactionsPage() {
   const [attendance, setAttendance] = useState([]);
   const [mappings, setMappings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [attendanceFilters, setAttendanceFilters] = useState({
+    date: new Date().toISOString().split('T')[0]
+  });
+  const [appliedAttendanceFilters, setAppliedAttendanceFilters] = useState({
+    date: new Date().toISOString().split('T')[0]
+  });
 
   useEffect(() => {
     const fetchData = async () => {
@@ -25,7 +32,10 @@ function TransactionsPage() {
           const response = await axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true });
           setEmployees(response.data.employees || []);
         } else if (activePage === 'attendance') {
-          const response = await axios.get(`${API_URL}/api/transactions/attendance`, { withCredentials: true });
+          const response = await axios.get(`${API_URL}/api/transactions/attendance`, {
+            params: appliedAttendanceFilters,
+            withCredentials: true
+          });
           setAttendance(response.data.attendance || []);
         } else {
           const response = await axios.get(`${API_URL}/api/transactions/weaver-loom-mapping`, { withCredentials: true });
@@ -39,7 +49,11 @@ function TransactionsPage() {
     };
 
     fetchData();
-  }, [activePage]);
+  }, [activePage, appliedAttendanceFilters]);
+
+  const handleApplyAttendanceFilters = () => {
+    setAppliedAttendanceFilters({ ...attendanceFilters });
+  };
 
   return (
     <div>
@@ -61,11 +75,17 @@ function TransactionsPage() {
       </nav>
 
       {loading ? (
-        <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div></div>
+        <LoadingScreen label="Loading transactions..." />
       ) : activePage === 'employees' ? (
         <EmployeesTable employees={employees} />
       ) : activePage === 'attendance' ? (
-        <AttendanceTable attendance={attendance} />
+        <AttendanceTable
+          attendance={attendance}
+          filters={attendanceFilters}
+          setFilters={setAttendanceFilters}
+          onApply={handleApplyAttendanceFilters}
+          loading={loading}
+        />
       ) : (
         <MappingTable mappings={mappings} />
       )}
@@ -120,15 +140,48 @@ function EmployeesTable({ employees }) {
   );
 }
 
-function AttendanceTable({ attendance }) {
+function AttendanceFilters({ filters, setFilters, onApply, loading }) {
+  return (
+    <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+        <div>
+          <label className="block text-xs font-medium text-gray-500 mb-1">Attendance Date</label>
+          <input
+            type="date"
+            value={filters.date}
+            onChange={(event) => setFilters({ ...filters, date: event.target.value })}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onApply}
+          disabled={loading}
+          className="w-full px-4 py-2 text-white bg-blue-700 rounded-md text-sm font-semibold shadow-sm hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? 'Loading...' : 'Apply Filter'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AttendanceTable({ attendance, filters, setFilters, onApply, loading }) {
   if (attendance.length === 0) {
-    return <div className="bg-white rounded-lg border p-8 text-center text-gray-500">No attendance records for today</div>;
+    return (
+      <div className="space-y-4">
+        <AttendanceFilters filters={filters} setFilters={setFilters} onApply={onApply} loading={loading} />
+        <div className="bg-white rounded-lg border p-8 text-center text-gray-500">No attendance records for selected date</div>
+      </div>
+    );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full">
+    <div className="space-y-4">
+      <AttendanceFilters filters={filters} setFilters={setFilters} onApply={onApply} loading={loading} />
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
           <thead className="bg-slate-50">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee</th>
@@ -151,7 +204,8 @@ function AttendanceTable({ attendance }) {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );

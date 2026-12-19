@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function MachinePerformanceReport({ data, loading: parentLoading }) {
   const [filters, setFilters] = useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'all'
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
     date: new Date().toISOString().split('T')[0],
     shift: 'all'
   });
@@ -19,7 +24,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
       setLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/reports/machine?date=${filters.date}&shift=${filters.shift}`,
+          `${API_URL}/api/reports/machine?date=${appliedFilters.date}&shift=${appliedFilters.shift}`,
           { withCredentials: true }
         );
         setMachineData(response.data.machine_report || []);
@@ -32,7 +37,11 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     };
 
     fetchMachineReport();
-  }, [filters.date, filters.shift]);
+  }, [appliedFilters.date, appliedFilters.shift]);
+
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
+  };
 
   const looms = hasFetched ? machineData : initialLooms;
 
@@ -53,7 +62,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     const pickRate = speed > 0 ? Math.round(speed * (efficiency / 100)) : 0;
     const article = loom.article || loom.article_id?.article_code || 'General';
     const shift = loom.shift || 'A';
-    const date = loom.date || filters.date;
+    const date = loom.date || appliedFilters.date;
 
     return {
       pickRate,
@@ -74,9 +83,9 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
   };
 
   // Filter looms by shift
-  const filteredLooms = filters.shift === 'all' 
+  const filteredLooms = appliedFilters.shift === 'all'
     ? looms 
-    : looms.filter(loom => getStatsForLoom(loom).shift === filters.shift);
+    : looms.filter(loom => getStatsForLoom(loom).shift === appliedFilters.shift);
 
   // Calculate summary stats
   const summaryStats = {
@@ -129,7 +138,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `machine-performance-${filters.date}-shift-${filters.shift}.csv`;
+    a.download = `machine-performance-${appliedFilters.date}-shift-${appliedFilters.shift}.csv`;
     a.click();
   };
 
@@ -137,7 +146,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     exportCSV();
   };
 
-  if (parentLoading || loading) return <LoadingSpinner />;
+  if (parentLoading || loading) return <LoadingScreen label="Loading machine report..." />;
 
   return (
     <div className="analytics-page space-y-4">
@@ -167,7 +176,16 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
               <option value="C">Shift C</option>
             </select>
           </div>
-          <div />
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={loading}
+              className="w-full px-3 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? 'Loading...' : 'Apply Filter'}
+            </button>
+          </div>
           <div className="flex items-end gap-2">
             <button
               onClick={exportCSV}
@@ -273,16 +291,8 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
 
       {/* Footer Info */}
       <div className="text-xs text-gray-600 text-center font-mono">
-        Generated for {filters.date} • Shift: {filters.shift === 'all' ? 'All' : `${filters.shift}`} • Running: {summaryStats.running} • Stopped: {summaryStats.stopped}
+        Generated for {appliedFilters.date} • Shift: {appliedFilters.shift === 'all' ? 'All' : `${appliedFilters.shift}`} • Running: {summaryStats.running} • Stopped: {summaryStats.stopped}
       </div>
-    </div>
-  );
-}
-
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div>
     </div>
   );
 }

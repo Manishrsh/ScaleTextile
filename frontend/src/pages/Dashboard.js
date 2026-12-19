@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Outlet, useOutletContext } from 'react-router-dom';
 import axios from 'axios';
 import { buildMenuTree, getCurrentMenuName, getCurrentMenuRecord } from '../lib/navigation';
 import {
@@ -18,22 +18,7 @@ import {
   LegendComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import OrdersPage from './OrdersPage';
-import TransactionsPage from './TransactionsPage';
-import ReportsPage from './ReportsPage';
-import SettingsPage from './SettingsPage';
-import LongStopScreen from './LongStopScreen';
-import GroupPerformanceScreen from './GroupPerformanceScreen';
-import LongStopMonitoring from './LongStopScreen';
-import WeaverAssignmentScreen from './WeaverAssignmentScreen';
-import EmployeeManagementScreen from './EmployeeManagementScreen';
-import RolePermissionScreen from './RolePermissionScreen';
-import MachineMasterScreen from './MachineMasterScreen';
-import GroupConfigScreen from './GroupConfigScreen';
-import ProductionMonitoringReport from './reports/ProductionMonitoringReport';
-import WeaverEfficiencyReport from './reports/WeaverEfficiencyReport';
-import ShiftProductionReport from './reports/ShiftProductionReport';
-import MachinePerformanceReport from './reports/MachinePerformanceReport';
+import LoadingScreen from '../components/LoadingScreen';
 
 
 echarts.use([
@@ -49,16 +34,53 @@ echarts.use([
 ]);
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
+const DEFAULT_SHIFT_TIMINGS = {
+  shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+  shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+  shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
+};
+
+const getLocalDateString = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getShiftFromTimings = (dateInput, timings = DEFAULT_SHIFT_TIMINGS) => {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return 'A';
+
+  const currentMins = date.getHours() * 60 + date.getMinutes();
+  for (const [key, timing] of Object.entries(timings || {})) {
+    if (!timing?.start || !timing?.end) continue;
+    const [startHour, startMinute] = timing.start.split(':').map(Number);
+    const [endHour, endMinute] = timing.end.split(':').map(Number);
+    if ([startHour, startMinute, endHour, endMinute].some(Number.isNaN)) continue;
+
+    const start = startHour * 60 + startMinute;
+    const end = endHour * 60 + endMinute;
+    const isInShift = start < end
+      ? currentMins >= start && currentMins < end
+      : currentMins >= start || currentMins < end;
+
+    if (isInShift) return key.replace('shift_', '').toUpperCase();
+  }
+
+  return 'A';
+};
+
 const ICONS = {
   House, Factory, Lightning, Drop, Wind, ChartBar, Package, Users, FileText, Gear,
   Target, Warning, CaretDown, CaretRight, Cpu, Stack, Table, SquaresFour, TextT,
   Clock, Bell, ShieldCheck,
 };
 
-function Dashboard({ user: initialUser }) {
+function Dashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [user, setUser] = useState(initialUser);
+  const protectedContext = useOutletContext() || {};
+  const [user, setUser] = useState(protectedContext.user);
   const [menuRecords, setMenuRecords] = useState([]);
   const [effectivePermissions, setEffectivePermissions] = useState([]);
   const currentMenuRecord = getCurrentMenuRecord(menuRecords, location.pathname);
@@ -100,8 +122,12 @@ function Dashboard({ user: initialUser }) {
         endpoint = '/api/dashboard/overview';
         break;
       case 'Loom Monitoring':
-        endpoint = '/api/looms';
-        break;
+        // LoomMonitoring owns its date/shift filters and performs the single
+        // filtered request itself. Avoid a duplicate unfiltered /api/looms call.
+        setLoading(false);
+        setLoadError(false);
+        setData({});
+        return undefined;
       case 'Power Monitoring':
         endpoint = '/api/power/factory-total?hours=24';
         break;
@@ -112,8 +138,12 @@ function Dashboard({ user: initialUser }) {
         endpoint = '/api/compressors';
         break;
       case 'Analytics':
-        endpoint = '/api/analytics/production?days=7';
-        break;
+      case 'Production Analytics':
+        // Production analytics owns its filter state and fetches its own dashboard data.
+        setLoading(false);
+        setLoadError(false);
+        setData({});
+        return undefined;
       default:
         setLoading(false);
         setLoadError(false);
@@ -227,68 +257,6 @@ function Dashboard({ user: initialUser }) {
     setExpandedMenus((currentMenus) => (
       currentMenus.includes(menuId) ? currentMenus : [...currentMenus, menuId]
     ));
-  };
-
-  const renderContent = () => {
-    switch(activeMenu) {
-      case 'Dashboard':
-        return <DashboardOverview data={data} loading={loading} />;
-      case 'Loom Monitoring':
-        return <LoomMonitoring data={data} loading={loading} />;
-      case 'Machine Master':
-        return <MachineMasterScreen />;
-      case 'Machine Group':
-        return <GroupConfigScreen />;
-      case 'Power Monitoring':
-        return <PowerMonitoring data={data} loading={loading} />;
-      case 'Long Stop Monitoring':
-        return <LongStopMonitoring />;
-      case 'H-Plant Monitoring':
-        return <HPlantMonitoring data={data} loading={loading} />;
-      case 'Compressor Monitoring':
-        return <CompressorMonitoring data={data} loading={loading} />;
-      case 'Analytics':
-      case 'Production Analytics':
-        return <Analytics data={data} loading={loading} />;
-      case 'Long Stop Analysis':
-        return <LongStopScreen />;
-      case 'Group Performance':
-        return <GroupPerformanceScreen />;
-      case 'Weaver Analytics':
-        return <WeaverAnalytics />;
-      case 'Order/Beam/Warp':
-        return <OrdersPage />;
-      case 'Transactions':
-      case 'Employee Management':
-        return <EmployeeManagementScreen />;
-      case 'Weaver Assignment':
-        return <WeaverAssignmentScreen />;
-      case 'Attendance':
-        return <TransactionsPage />;
-      case 'Reports':
-      case 'Production Monitoring Report':
-        return <ProductionMonitoringReport data={data} loading={loading} />;
-      case 'Weaver Efficiency Report':
-        return <WeaverEfficiencyReport data={data} loading={loading} />;
-      case 'Shift Production Report':
-        return <ShiftProductionReport data={data} loading={loading} />;
-      case 'Machine Performance Report':
-        return <MachinePerformanceReport data={data} loading={loading} />;
-      case 'Shift Timings':
-        return <SettingsPage activeTab="shifts" />;
-      case 'Alert Thresholds':
-        return <SettingsPage activeTab="thresholds" />;
-      case 'Users':
-        return <SettingsPage activeTab="users" />;
-      case 'Roles':
-        return <SettingsPage activeTab="roles" />;
-      case 'Role Permissions':
-        return <RolePermissionScreen canEdit={effectivePermissions.includes('api:roles.update') || effectivePermissions.includes('api:*')} />;
-      case 'WhatsApp Notifications':
-        return <SettingsPage activeTab="whatsapp" />;
-      default:
-        return <ComingSoon title={activeMenu} />;
-    }
   };
 
   return (
@@ -409,7 +377,9 @@ function Dashboard({ user: initialUser }) {
           </header>
 
           <div className={`dashboard-content${loading || loadError ? ' dashboard-content-is-loading' : ''}`} aria-busy={loading}>
-            <div className="dashboard-outlet-content">{renderContent()}</div>
+            <div className="dashboard-outlet-content">
+              <Outlet context={{ data, loading, loadError, effectivePermissions }} />
+            </div>
             {(loading || loadError) && (
               <div className="dashboard-loading-overlay" role={loadError ? 'alert' : 'status'} aria-live="polite">
                 {loading ? (
@@ -580,7 +550,7 @@ function DashboardOverview({ data }) {
         {/* Right: 3 Small Cards */}
         <div className="space-y-3">
           <div
-            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            onClick={() => navigate('/power')}
             className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-blue-200"
           >
             <div className="flex items-center gap-2 mb-2">
@@ -591,7 +561,7 @@ function DashboardOverview({ data }) {
             <p className="text-xs text-gray-500 mt-1">kWh</p>
           </div>
           <div
-            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            onClick={() => navigate('/power')}
             className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-green-200"
           >
             <div className="flex items-center gap-2 mb-2">
@@ -602,7 +572,7 @@ function DashboardOverview({ data }) {
             <p className="text-xs text-gray-500 mt-1">kWh</p>
           </div>
           <div
-            onClick={() => navigate('/dashboard', { state: { activeMenu: 'Power Monitoring' } })}
+            onClick={() => navigate('/power')}
             className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-lg p-4 cursor-pointer hover:shadow-md transition-all border border-orange-200"
           >
             <div className="flex items-center gap-2 mb-2">
@@ -681,7 +651,7 @@ function DashboardOverview({ data }) {
                 {longStopsData.map((stop, idx) => (
                   <tr
                     key={idx}
-                    onClick={() => navigate('/dashboard', { state: { activeMenu: 'Long Stop Analysis', loomId: stop.loomId } })}
+                    onClick={() => navigate('/analytics/long-stops', { state: { loomId: stop.loomId } })}
                     className="hover:bg-blue-50 transition-colors cursor-pointer group"
                   >
                     <td className="px-6 py-4">
@@ -975,14 +945,15 @@ function formatDuration(secs) {
 }
 
 function LoomMonitoring({ data }) {
-  const [filters, setFilters] = React.useState({
-    date: '',
-    shift: 'all',
+  const initialFiltersRef = React.useRef({
+    date: getLocalDateString(),
+    shift: getShiftFromTimings(new Date()),
     search: '',
     weaver: 'all',
     loomGroup: 'all'
   });
-  const [appliedFilters, setAppliedFilters] = React.useState(filters);
+  const [filters, setFilters] = React.useState(initialFiltersRef.current);
+  const [appliedFilters, setAppliedFilters] = React.useState(initialFiltersRef.current);
   const [selectedLoom, setSelectedLoom] = React.useState(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [loomTimeline, setLoomTimeline] = React.useState(null);
@@ -1013,32 +984,17 @@ function LoomMonitoring({ data }) {
     const fetchSettings = async () => {
       try {
         const response = await axios.get(`${API_URL}/api/settings`, { withCredentials: true });
-        setShiftSettings(response.data.settings?.shift_timings);
+        setShiftSettings(response.data.settings?.shift_timings || DEFAULT_SHIFT_TIMINGS);
       } catch (error) {
         console.error('Failed to fetch settings:', error);
+        setShiftSettings(DEFAULT_SHIFT_TIMINGS);
       }
     };
     fetchSettings();
   }, []);
 
   const getShiftFromTime = React.useCallback((dateInput) => {
-    if (!shiftSettings) return 'A';
-    const date = new Date(dateInput);
-    const currentMins = date.getHours() * 60 + date.getMinutes();
-
-    for (const [key, timing] of Object.entries(shiftSettings)) {
-      const [sH, sM] = timing.start.split(':').map(Number);
-      const [eH, eM] = timing.end.split(':').map(Number);
-      const start = sH * 60 + sM;
-      const end = eH * 60 + eM;
-
-      if (start < end) {
-        if (currentMins >= start && currentMins < end) return key.replace('shift_', '').toUpperCase();
-      } else {
-        if (currentMins >= start || currentMins < end) return key.replace('shift_', '').toUpperCase();
-      }
-    }
-    return 'A';
+    return getShiftFromTimings(dateInput, shiftSettings || DEFAULT_SHIFT_TIMINGS);
   }, [shiftSettings]);
 
   const fetchLoomsData = React.useCallback(async (filterParams) => {
@@ -1062,6 +1018,24 @@ function LoomMonitoring({ data }) {
     }
   }, []);
 
+  // Apply today's date and the shift currently active on the clock on first load.
+  // Recalculate once settings arrive so custom factory shift timings are honored.
+  const initialFiltersApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (!shiftSettings || initialFiltersApplied.current) return;
+
+    initialFiltersApplied.current = true;
+    const nextFilters = {
+      ...initialFiltersRef.current,
+      date: getLocalDateString(),
+      shift: getShiftFromTimings(new Date(), shiftSettings)
+    };
+
+    setFilters(nextFilters);
+    setAppliedFilters(nextFilters);
+    fetchLoomsData(nextFilters);
+  }, [fetchLoomsData, shiftSettings]);
+
   const handleApplyFilters = () => {
     setAppliedFilters(filters);
     fetchLoomsData(filters);
@@ -1080,7 +1054,10 @@ function LoomMonitoring({ data }) {
     return sortConfig.direction === 'asc' ? <span className="text-white ml-1">↑</span> : <span className="text-white ml-1">↓</span>;
   };
 
-  const looms = hasFetched ? loomsList : (data.looms || loomsList || []);
+  const looms = React.useMemo(
+    () => (hasFetched ? loomsList : (data.looms || loomsList || [])),
+    [data.looms, hasFetched, loomsList]
+  );
 
   // Fetch loom groups on mount
   React.useEffect(() => {
@@ -1110,110 +1087,20 @@ function LoomMonitoring({ data }) {
     return () => clearInterval(interval);
   }, [autoRefresh, appliedFilters, fetchLoomsData]);
 
-  // Fetch detailed stats for looms in parallel
+  // The loom response already contains the current counters used by the
+  // monitoring cards. Do not fan out into one timeline request per loom;
+  // that turned one screen load into up to 20 additional API calls.
   React.useEffect(() => {
-    const fetchLoomStats = async () => {
-      if (!looms || looms.length === 0) return;
-      setStatsLoading(true);
-      
-      try {
-        const requests = looms.map(loom =>
-          axios.get(`${API_URL}/api/looms/${loom._id}/timeline?date=${appliedFilters.date || loom.date || ''}`, { withCredentials: true })
-            .then(res => ({ id: loom._id, timeline: res.data.timeline || [], loom }))
-            .catch(() => ({ id: loom._id, timeline: [], loom }))
-        );
-        const results = await Promise.all(requests);
-        const statsMap = {};
-        results.forEach(item => {
-          if (item.timeline && item.timeline.length > 0) {
-            statsMap[item.id] = calculateLoomStats(item.timeline, item.loom);
-          }
-        });
-        setLoomStats(statsMap);
-      } catch (err) {
-        console.error('Error fetching loom stats:', err);
-      } finally {
-        setStatsLoading(false);
-      }
-    };
-
-    fetchLoomStats();
-  }, [looms, appliedFilters.date]);
-
-  // Calculate comprehensive statistics from timeline
-  const calculateLoomStats = (timeline, loom) => {
-    const last24h = timeline.slice(-288) || [];
-    
-    if (last24h.length === 0) {
-      return getDefaultStats(appliedFilters.date || loom.date);
+    if (!looms || looms.length === 0) {
+      setLoomStats({});
+      setStatsLoading(false);
+      return;
     }
 
-    const runningLogs = last24h.filter(t => t.status === 'running');
-    const runTimeMinutes = runningLogs.length * 5;
-    const runTimeHours = Math.floor(runTimeMinutes / 60);
-    const runTimeMin = runTimeMinutes % 60;
-
-    const totalPicksInTimeline = last24h.reduce((sum, t) => sum + (t.picks || 0), 0);
-    const pickRate = runningLogs.length > 0 ? (totalPicksInTimeline / (runningLogs.length * 5)).toFixed(1) : 0;
-
-    let totalStops = 0;
-    let warpStops = 0;
-    let fillingStops = 0;
-    let otherStops = 0;
-    let currentStop = null;
-
-    last24h.forEach((log) => {
-      if (log.status === 'stopped' || log.stop_reason) {
-        if (!currentStop) {
-          currentStop = { reason: log.stop_reason };
-        }
-      } else if (currentStop) {
-        totalStops++;
-        if (currentStop.reason === 'warp_break') warpStops++;
-        else if (currentStop.reason === 'filling_break') fillingStops++;
-        else otherStops++;
-        currentStop = null;
-      }
-    });
-
-    const fabricLength = (totalPicksInTimeline / 170).toFixed(1);
-    const recentLog = last24h[last24h.length - 1];
-    const shift = recentLog ? getShiftFromTime(recentLog.timestamp) : (loom.shift || getShiftFromTime(new Date()));
-
-    let starts = 0;
-    for (let i = 1; i < last24h.length; i++) {
-      const prevStatus = last24h[i - 1].status;
-      const currStatus = last24h[i].status;
-      if ((prevStatus === 'stopped' || prevStatus === 'waiting') && currStatus === 'running') {
-        starts++;
-      }
-    }
-
-    return {
-      pickRate: parseFloat(pickRate),
-      efficiency: loom.efficiency || 0,
-      runTime: { hours: runTimeHours, minutes: runTimeMin },
-      date: appliedFilters.date || loom.date,
-      shift,
-      totalPicks: loom.current_picks || loom.picks || 0,
-      fabricLength: parseFloat(fabricLength),
-      totalStops: loom.stops !== undefined ? Number(loom.stops) : totalStops,
-      warpStops: loom.warp !== undefined ? Number(loom.warp) : warpStops,
-      warptime: Number(loom.warptime || 0),
-      warpcmpx: Number(loom.warpcmpx || 0),
-      fillingStops: loom.filling !== undefined ? Number(loom.filling) : fillingStops,
-      fillingtime: Number(loom.fillingtime || 0),
-      fillingcmpx: Number(loom.fillingcmpx || 0),
-      otherStops: loom.other !== undefined ? Number(loom.other) : otherStops,
-      othertime: Number(loom.othertime || 0),
-      othercmpx: Number(loom.othercmpx || 0),
-      stopstime: Number(loom.stopstime || 0),
-      runningtime: Number(loom.runningtime || runTimeMinutes * 60),
-      starts,
-      rpm: loom.rpm || loom.speed || 0,
-      article: loom.article || loom.article_id?.article_code || loom.article_id?.name || 'General'
-    };
-  };
+    // getStatsForLoom falls back to the counters already present on each loom.
+    setLoomStats({});
+    setStatsLoading(false);
+  }, [looms]);
 
   const getStatsForLoom = React.useCallback((loom) => {
     if (!loom) return getDefaultStats(appliedFilters.date);
@@ -1611,9 +1498,10 @@ function LoomMonitoring({ data }) {
           <div className="flex items-end gap-2">
             <button
               onClick={handleApplyFilters}
-              className="w-full px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-md text-xs font-semibold shadow-sm transition-colors"
+              disabled={loomsLoading}
+              className="w-full px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-md text-xs font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Apply Filters
+              {loomsLoading ? 'Loading...' : 'Apply Filters'}
             </button>
           </div>
         </div>
@@ -2282,6 +2170,11 @@ function WeaverAnalytics() {
     shift: 'A',
     weaverId: ''
   });
+  const [appliedFilters, setAppliedFilters] = React.useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'A',
+    weaverId: ''
+  });
   const [weavers, setWeavers] = React.useState([]);
   const [data, setData] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
@@ -2294,6 +2187,7 @@ function WeaverAnalytics() {
         setWeavers(weaverList);
         if (weaverList.length > 0) {
           setFilters(prev => ({ ...prev, weaverId: weaverList[0]._id }));
+          setAppliedFilters(prev => ({ ...prev, weaverId: weaverList[0]._id }));
         }
       } catch (error) {
         console.error('Failed to fetch weavers:', error);
@@ -2303,13 +2197,13 @@ function WeaverAnalytics() {
   }, []);
 
   React.useEffect(() => {
-    if (!filters.weaverId) return;
+    if (!appliedFilters.weaverId) return;
     
     const fetchAnalytics = async () => {
       setLoading(true);
       try {
         const response = await axios.get(`${API_URL}/api/analytics/weaver-performance`, {
-          params: { date: filters.date, shift: filters.shift, weaverId: filters.weaverId },
+          params: { date: appliedFilters.date, shift: appliedFilters.shift, weaverId: appliedFilters.weaverId },
           withCredentials: true
         });
         setData(response.data.data || []);
@@ -2321,9 +2215,13 @@ function WeaverAnalytics() {
     };
 
     fetchAnalytics();
-  }, [filters]);
+  }, [appliedFilters]);
 
-  const selectedWeaver = weavers.find(w => w._id === filters.weaverId);
+  const handleApplyFilters = () => {
+    setAppliedFilters({ ...filters });
+  };
+
+  const selectedWeaver = weavers.find(w => w._id === appliedFilters.weaverId);
 
   const chartOption = {
     tooltip: { trigger: 'axis' },
@@ -2349,7 +2247,7 @@ function WeaverAnalytics() {
         </div>
       </div>
       <div className="analytics-panel p-5">
-        <div className="analytics-filters grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="analytics-filters grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input type="date" value={filters.date} onChange={(e) => setFilters({...filters, date: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
@@ -2368,6 +2266,14 @@ function WeaverAnalytics() {
               {weavers.map(w => <option key={w._id} value={w._id}>{w.name}</option>)}
             </select>
           </div>
+          <button
+            type="button"
+            onClick={handleApplyFilters}
+            disabled={loading || !filters.weaverId}
+            className="w-full px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-md text-sm font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loading ? 'Loading...' : 'Apply Filter'}
+          </button>
         </div>
       </div>
 
@@ -2379,7 +2285,7 @@ function WeaverAnalytics() {
         </div>
       )}
 
-      {loading ? <div className="flex justify-center p-12"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div> : (
+      {loading ? <LoadingScreen label="Loading weaver analytics..." /> : (
         <>
           <div className="analytics-panel p-5">
             <h3 className="text-lg font-bold mb-4 text-slate-900">2-hour interval performance</h3>
@@ -2393,5 +2299,16 @@ function WeaverAnalytics() {
     </section>
   );
 }
+
+export {
+  DashboardOverview,
+  LoomMonitoring,
+  PowerMonitoring,
+  HPlantMonitoring,
+  CompressorMonitoring,
+  Analytics,
+  ComingSoon,
+  WeaverAnalytics,
+};
 
 export default Dashboard;

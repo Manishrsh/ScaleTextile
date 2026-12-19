@@ -5,6 +5,7 @@ import * as echarts from 'echarts/core';
 import { BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import LoadingScreen from '../components/LoadingScreen';
 
 echarts.use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
@@ -93,7 +94,7 @@ function LongStopScreen() {
     a.click();
   };
 
-  if (loading) return <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div></div>;
+  if (loading) return <LoadingScreen label="Loading long stops..." />;
 
   return (
     <div className="space-y-6">

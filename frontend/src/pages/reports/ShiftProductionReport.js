@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function ShiftProductionReport({ loading }) {
   const [filters, setFilters] = useState({
+    dateStart: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    dateEnd: new Date().toISOString().split('T')[0]
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
     dateStart: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     dateEnd: new Date().toISOString().split('T')[0]
   });
@@ -22,7 +27,7 @@ function ShiftProductionReport({ loading }) {
       setReportLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/reports/shift-production?start_date=${filters.dateStart}&end_date=${filters.dateEnd}`,
+          `${API_URL}/api/reports/shift-production?start_date=${appliedFilters.dateStart}&end_date=${appliedFilters.dateEnd}`,
           { withCredentials: true }
         );
         const processed = (response.data.shift_report || []).map((shift) => ({
@@ -57,7 +62,11 @@ function ShiftProductionReport({ loading }) {
     };
 
     fetchShiftReport();
-  }, [filters]);
+  }, [appliedFilters]);
+
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
+  };
 
   const exportCSV = () => {
     if (reportData.length === 0) {
@@ -81,11 +90,11 @@ function ShiftProductionReport({ loading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `shift-production-report-${filters.dateStart}-to-${filters.dateEnd}.csv`;
+    a.download = `shift-production-report-${appliedFilters.dateStart}-to-${appliedFilters.dateEnd}.csv`;
     a.click();
   };
 
-  if (loading || reportLoading) return <LoadingSpinner />;
+  if (loading || reportLoading) return <LoadingScreen label="Loading shift report..." />;
 
   return (
     <div className="analytics-page space-y-6">
@@ -111,7 +120,16 @@ function ShiftProductionReport({ loading }) {
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
-          <div />
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={reportLoading}
+              className="w-full px-4 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {reportLoading ? 'Loading...' : 'Apply Filter'}
+            </button>
+          </div>
           <div className="flex items-end">
             <button
               onClick={exportCSV}
@@ -215,14 +233,6 @@ function StatBox({ label, value, color = 'text-slate-600' }) {
     <div className="bg-white rounded-lg border border-slate-200 p-3 shadow-xs">
       <p className="text-xs text-gray-500 mb-1 font-medium">{label}</p>
       <p className={`text-2xl font-bold font-mono ${color}`}>{value}</p>
-    </div>
-  );
-}
-
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div>
     </div>
   );
 }

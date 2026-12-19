@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -52,9 +53,7 @@ function OrdersPage() {
       </nav>
 
       {loading ? (
-        <div className="flex justify-center p-12 bg-white rounded-lg border border-slate-200">
-          <div className="animate-spin rounded-full h-10 w-10 border-4 border-blue-600 border-t-transparent"></div>
-        </div>
+        <LoadingScreen label="Loading orders..." />
       ) : activePage === 'orders' ? (
         <OrdersTable orders={orders} />
       ) : (

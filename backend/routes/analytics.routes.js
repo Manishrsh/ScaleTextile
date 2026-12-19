@@ -7,56 +7,290 @@ const rawDataService = require('../services/rawDataService');
 
 router.use(authenticateUser);
 
-// Production analytics
+const round = (value, digits = 1) => {
+  const factor = 10 ** digits;
+  return Math.round((Number(value) || 0) * factor) / factor;
+};
+
+const normalizeShift = (value) => {
+  const shift = String(value || '').replace(/shift\s*/i, '').trim().toUpperCase();
+  return ['A', 'B', 'C'].includes(shift) ? shift : 'Unknown';
+};
+
+const dateToISO = (date) => {
+  const value = new Date(date);
+  return Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10);
+};
+
+const getDateRange = (startDate, endDate) => {
+  const today = dateToISO(new Date()) || '2026-01-01';
+  const defaultStart = dateToISO(new Date(`${today}T00:00:00Z`).getTime() - 6 * 24 * 60 * 60 * 1000) || today;
+  const start = dateToISO(startDate) || defaultStart;
+  const end = dateToISO(endDate) || today;
+  return start <= end ? { start, end } : { start: end, end: start };
+};
+
+const getMachineGroup = (loom, serial) => {
+  if (loom?.loom_group) return loom.loom_group;
+  const machineNumber = Number(serial) || 0;
+  if (machineNumber <= 5) return 'Group 1';
+  if (machineNumber <= 10) return 'Group 2';
+  if (machineNumber <= 15) return 'Group 3';
+  return 'Group 4';
+};
+
+const GROUP_PERFORMANCE_CACHE_TTL_MS = 15 * 1000;
+const groupPerformanceCache = new Map();
+const groupPerformanceInFlight = new Map();
+
+const getGroupPerformanceLoomKey = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  return [raw, raw.toUpperCase(), digits, digits ? digits.padStart(2, '0') : '']
+    .filter(Boolean);
+};
+
+const getGroupPerformanceLoomMap = (looms) => {
+  const loomMap = new Map();
+  looms.forEach((loom) => {
+    getGroupPerformanceLoomKey(loom.loom_number).forEach((key) => loomMap.set(key, loom));
+  });
+  return loomMap;
+};
+
+const mergeSnapshotRows = (rows) => {
+  // raw_data stores periodic snapshots. Keep the newest row for each loom/shift/day
+  // so a range report does not count the same cumulative counter repeatedly.
+  const latestByKey = new Map();
+  rows.forEach((row) => {
+    const key = `${row.date || 'unknown'}:${row.machine}:${normalizeShift(row.shift)}`;
+    if (!latestByKey.has(key)) latestByKey.set(key, row);
+  });
+  return [...latestByKey.values()];
+};
+
+const buildProductionBucket = (key, label) => ({
+  key,
+  label,
+  total_picks: 0,
+  total_meters: 0,
+  efficiencies: [],
+  speeds: [],
+  total_stops: 0,
+  warp_stops: 0,
+  filling_stops: 0,
+  other_stops: 0,
+  running_seconds: 0,
+  stopped_seconds: 0,
+  machines: new Set(),
+});
+
+const addProductionRow = (bucket, row) => {
+  bucket.total_picks += Number(row.picks) || 0;
+  bucket.total_meters += Number(row.meters) || 0;
+  bucket.total_stops += Number(row.stops) || 0;
+  bucket.warp_stops += Number(row.warp) || 0;
+  bucket.filling_stops += Number(row.filling) || 0;
+  bucket.other_stops += Number(row.other) || 0;
+  bucket.running_seconds += Number(row.runningtime) || 0;
+  bucket.stopped_seconds += Number(row.stopstime) || 0;
+  bucket.machines.add(row.machine);
+  if (Number(row.efficiency) > 0) bucket.efficiencies.push(Number(row.efficiency));
+  if (Number(row.speed) > 0) bucket.speeds.push(Number(row.speed));
+};
+
+const serializeBucket = (bucket) => {
+  const avgEfficiency = bucket.efficiencies.length
+    ? bucket.efficiencies.reduce((sum, value) => sum + value, 0) / bucket.efficiencies.length
+    : 0;
+  const avgRpm = bucket.speeds.length
+    ? bucket.speeds.reduce((sum, value) => sum + value, 0) / bucket.speeds.length
+    : 0;
+  const totalObservedSeconds = bucket.running_seconds + bucket.stopped_seconds;
+
+  return {
+    key: bucket.key,
+    label: bucket.label,
+    total_picks: Math.round(bucket.total_picks),
+    total_meters: round(bucket.total_meters),
+    avg_efficiency: round(avgEfficiency, 2),
+    avg_rpm: Math.round(avgRpm),
+    total_stops: Math.round(bucket.total_stops),
+    warp_stops: Math.round(bucket.warp_stops),
+    filling_stops: Math.round(bucket.filling_stops),
+    other_stops: Math.round(bucket.other_stops),
+    running_hours: round(bucket.running_seconds / 3600, 2),
+    stop_hours: round(bucket.stopped_seconds / 3600, 2),
+    availability: totalObservedSeconds > 0 ? round((bucket.running_seconds / totalObservedSeconds) * 100, 2) : 0,
+    active_looms: bucket.machines.size,
+  };
+};
+
+// Production analytics dashboard data
 router.get('/production', async (req, res) => {
   try {
-    const { date, start_date, end_date } = req.query;
-    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date });
-    
-    // Group by date
-    const dateMap = {};
-    allShifts.forEach(shift => {
-      const dateKey = shift.date;
-      if (!dateMap[dateKey]) {
-        dateMap[dateKey] = {
-          _id: dateKey,
-          total_picks: 0,
-          total_meters: 0,
-          efficiencies: [],
-          speeds: [],
-          total_stops: 0,
-          warp_stops: 0,
-          filling_stops: 0,
-          other_stops: 0
-        };
-      }
-      dateMap[dateKey].total_picks += shift.picks;
-      dateMap[dateKey].total_meters += shift.meters;
-      dateMap[dateKey].total_stops += shift.stops;
-      dateMap[dateKey].warp_stops += shift.warp;
-      dateMap[dateKey].filling_stops += shift.filling;
-      dateMap[dateKey].other_stops += shift.other;
-      if (shift.efficiency > 0) dateMap[dateKey].efficiencies.push(shift.efficiency);
-      if (shift.speed > 0) dateMap[dateKey].speeds.push(shift.speed);
+    const { date, start_date, end_date, shift = 'all', group = 'all', article = 'all', machine = 'all' } = req.query;
+    const range = getDateRange(date || start_date, date || end_date);
+    const selectedShift = shift === 'all' ? 'all' : normalizeShift(shift);
+
+    const rawRows = await rawDataService.getParsedShifts({
+      start_date: range.start,
+      end_date: range.end,
+      // Load the full range once so the response can keep filter options stable
+      // when a user switches between shifts.
+      shift: 'all',
+      deduplicate: false,
+    });
+    const snapshotRows = mergeSnapshotRows(rawRows);
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const dbLooms = factoryId ? await Loom.find({ factory_id: factoryId }) : [];
+    const loomByNumber = new Map();
+    dbLooms.forEach((loom) => {
+      loomByNumber.set(String(loom.loom_number), loom);
+      const loomDigits = String(loom.loom_number).replace(/\D/g, '');
+      loomByNumber.set(loomDigits, loom);
+      loomByNumber.set(loomDigits.padStart(2, '0'), loom);
     });
 
-    const dailyProduction = Object.values(dateMap).map(d => ({
-      _id: d._id,
-      total_picks: d.total_picks,
-      total_meters: Math.round(d.total_meters * 10) / 10,
-      avg_efficiency: d.efficiencies.length > 0
-        ? Math.round((d.efficiencies.reduce((a, b) => a + b, 0) / d.efficiencies.length) * 100) / 100
-        : 0,
-      avg_rpm: d.speeds.length > 0
-        ? Math.round(d.speeds.reduce((a, b) => a + b, 0) / d.speeds.length)
-        : 0,
-      total_stops: d.total_stops,
-      warp_stops: d.warp_stops,
-      filling_stops: d.filling_stops,
-      other_stops: d.other_stops
-    })).sort((a, b) => a._id.localeCompare(b._id));
+    const enrichedRows = snapshotRows.map((row) => {
+      const loom = loomByNumber.get(row.loom_number) || loomByNumber.get(row.machine);
+      const warpStops = Number(row.warp) || 0;
+      const fillingStops = Number(row.filling) || 0;
+      const totalStops = Number(row.stops) || 0;
+      return {
+        ...row,
+        group: getMachineGroup(loom, row.serial),
+        shift: normalizeShift(row.shift),
+        article: row.article || 'General',
+        warp: warpStops,
+        filling: fillingStops,
+        other: Number(row.other) || Math.max(totalStops - warpStops - fillingStops, 0),
+      };
+    });
 
-    res.json({ production: dailyProduction });
+    const options = {
+      shifts: [...new Set(enrichedRows.map((row) => row.shift))].filter((value) => value !== 'Unknown').sort(),
+      groups: [...new Set(enrichedRows.map((row) => row.group))].sort(),
+      articles: [...new Set(enrichedRows.map((row) => row.article))].sort(),
+      machines: [...new Set(enrichedRows.map((row) => row.machine))].sort((a, b) => Number(a) - Number(b)),
+    };
+
+    const filteredRows = enrichedRows.filter((row) => (
+      (selectedShift === 'all' || row.shift === selectedShift)
+      && (group === 'all' || row.group === group)
+      && (article === 'all' || row.article === article)
+      && (machine === 'all' || row.machine === String(machine).padStart(2, '0') || row.loom_number === machine)
+    ));
+
+    const trendMap = new Map();
+    const shiftMap = new Map();
+    const machineMap = new Map();
+    const articleMap = new Map();
+    const stopReasonMap = new Map([
+      ['Warp', 0],
+      ['Filling', 0],
+      ['Other', 0],
+    ]);
+
+    filteredRows.forEach((row) => {
+      const dateKey = row.date || range.start;
+      const dateBucket = trendMap.get(dateKey) || buildProductionBucket(dateKey, dateKey);
+      addProductionRow(dateBucket, row);
+      trendMap.set(dateKey, dateBucket);
+
+      const shiftBucket = shiftMap.get(row.shift) || buildProductionBucket(row.shift, `Shift ${row.shift}`);
+      addProductionRow(shiftBucket, row);
+      shiftMap.set(row.shift, shiftBucket);
+
+      const machineBucket = machineMap.get(row.machine) || {
+        machine: row.machine,
+        loom_number: row.loom_number,
+        group: row.group,
+        article: row.article,
+        total_picks: 0,
+        total_meters: 0,
+        efficiencies: [],
+        speeds: [],
+        total_stops: 0,
+        warp_stops: 0,
+        filling_stops: 0,
+        other_stops: 0,
+        running_seconds: 0,
+        stopped_seconds: 0,
+      };
+      machineBucket.total_picks += Number(row.picks) || 0;
+      machineBucket.total_meters += Number(row.meters) || 0;
+      machineBucket.total_stops += Number(row.stops) || 0;
+      machineBucket.warp_stops += Number(row.warp) || 0;
+      machineBucket.filling_stops += Number(row.filling) || 0;
+      machineBucket.other_stops += Number(row.other) || 0;
+      machineBucket.running_seconds += Number(row.runningtime) || 0;
+      machineBucket.stopped_seconds += Number(row.stopstime) || 0;
+      if (Number(row.efficiency) > 0) machineBucket.efficiencies.push(Number(row.efficiency));
+      if (Number(row.speed) > 0) machineBucket.speeds.push(Number(row.speed));
+      machineMap.set(row.machine, machineBucket);
+
+      const articleBucket = articleMap.get(row.article) || buildProductionBucket(row.article, row.article);
+      addProductionRow(articleBucket, row);
+      articleMap.set(row.article, articleBucket);
+
+      stopReasonMap.set('Warp', stopReasonMap.get('Warp') + (Number(row.warp) || 0));
+      stopReasonMap.set('Filling', stopReasonMap.get('Filling') + (Number(row.filling) || 0));
+      stopReasonMap.set('Other', stopReasonMap.get('Other') + (Number(row.other) || 0));
+    });
+
+    const machineData = [...machineMap.values()].map((machineRow) => {
+      const totalObservedSeconds = machineRow.running_seconds + machineRow.stopped_seconds;
+      return {
+        machine: machineRow.machine,
+        loom_number: machineRow.loom_number,
+        group: machineRow.group,
+        article: machineRow.article,
+        total_picks: Math.round(machineRow.total_picks),
+        total_meters: round(machineRow.total_meters),
+        avg_efficiency: round(machineRow.efficiencies.length ? machineRow.efficiencies.reduce((sum, value) => sum + value, 0) / machineRow.efficiencies.length : 0, 2),
+        avg_rpm: Math.round(machineRow.speeds.length ? machineRow.speeds.reduce((sum, value) => sum + value, 0) / machineRow.speeds.length : 0),
+        total_stops: Math.round(machineRow.total_stops),
+        warp_stops: Math.round(machineRow.warp_stops),
+        filling_stops: Math.round(machineRow.filling_stops),
+        other_stops: Math.round(machineRow.other_stops),
+        running_hours: round(machineRow.running_seconds / 3600, 2),
+        availability: totalObservedSeconds > 0 ? round((machineRow.running_seconds / totalObservedSeconds) * 100, 2) : 0,
+      };
+    }).sort((a, b) => b.total_meters - a.total_meters);
+
+    const summaryBucket = buildProductionBucket('summary', 'Summary');
+    filteredRows.forEach((row) => addProductionRow(summaryBucket, row));
+    const summary = serializeBucket(summaryBucket);
+    const topMachine = machineData[0];
+    const topArticle = [...articleMap.values()].map(serializeBucket).sort((a, b) => b.total_meters - a.total_meters)[0];
+
+    res.json({
+      meta: {
+        start_date: range.start,
+        end_date: range.end,
+        shift: selectedShift,
+        group,
+        article,
+        machine,
+        record_count: filteredRows.length,
+        snapshot_count: rawRows.length,
+      },
+      filters: options,
+      summary: {
+        ...summary,
+        top_machine: topMachine?.loom_number || null,
+        top_article: topArticle?.label || null,
+      },
+      trend: [...trendMap.values()].map(serializeBucket).sort((a, b) => a.key.localeCompare(b.key)),
+      shifts: [...shiftMap.values()].map(serializeBucket).sort((a, b) => a.key.localeCompare(b.key)),
+      machines: machineData,
+      articles: [...articleMap.values()].map(serializeBucket).sort((a, b) => b.total_meters - a.total_meters),
+      stop_reasons: [...stopReasonMap.entries()]
+        .map(([name, value]) => ({ name, stops: Math.round(value) }))
+        .filter((item) => item.stops > 0),
+    });
   } catch (error) {
     console.error('Production analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch production analytics' });
@@ -65,56 +299,80 @@ router.get('/production', async (req, res) => {
 
 // Group performance analytics
 router.get('/group-performance', async (req, res) => {
-  try {
-    const { date, shift, group } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift });
+  const { date, shift = 'all', group = 'all' } = req.query;
+  const factoryId = req.user.factory_id?._id || req.user.factory_id;
+  const cacheKey = [factoryId || 'global', date || '', shift, group].join('|');
+  const cached = groupPerformanceCache.get(cacheKey);
 
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    let dbLooms = [];
-    if (factoryId) {
-      dbLooms = await Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name');
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.value);
+  }
+
+  try {
+    let performancePromise = groupPerformanceInFlight.get(cacheKey);
+    if (!performancePromise) {
+      performancePromise = Promise.all([
+        rawDataService.getParsedShifts({ date, shift, factory_id: factoryId, latest_only: true }),
+        factoryId
+          ? Loom.find({ factory_id: factoryId }, 'loom_number loom_group assigned_weaver_id')
+            .populate('assigned_weaver_id', 'name')
+          : Promise.resolve([]),
+      ]).then(([currentLooms, dbLooms]) => {
+        const loomMap = getGroupPerformanceLoomMap(dbLooms);
+        const machineData = [];
+        const groupMap = {};
+
+        currentLooms.forEach((loom) => {
+          const dbLoom = getGroupPerformanceLoomKey(loom.loom_number)
+            .map((key) => loomMap.get(key))
+            .find(Boolean);
+          const loomGroup = getMachineGroup(dbLoom, loom.serial);
+
+          if (group !== 'all' && loomGroup !== group) return;
+
+          const mData = {
+            group: loomGroup,
+            machine: loom.loom_number,
+            weaver: dbLoom?.assigned_weaver_id?.name || 'Unassigned',
+            efficiency: loom.efficiency,
+            stops: loom.stops,
+            fabric: Math.round(loom.meters)
+          };
+
+          machineData.push(mData);
+
+          if (!groupMap[loomGroup]) {
+            groupMap[loomGroup] = { name: loomGroup, totalEfficiency: 0, count: 0, totalStops: 0, fabricLength: 0 };
+          }
+          groupMap[loomGroup].totalEfficiency += Number(loom.efficiency) || 0;
+          groupMap[loomGroup].count += 1;
+          groupMap[loomGroup].totalStops += Number(loom.stops) || 0;
+          groupMap[loomGroup].fabricLength += Math.round(Number(loom.meters) || 0);
+        });
+
+        const groups = Object.values(groupMap).map((item) => ({
+          name: item.name,
+          avgEfficiency: item.count > 0 ? Math.round((item.totalEfficiency / item.count) * 10) / 10 : 0,
+          totalStops: item.totalStops,
+          fabricLength: item.fabricLength
+        }));
+
+        return { groups, machines: machineData };
+      });
+      groupPerformanceInFlight.set(cacheKey, performancePromise);
     }
 
-    const machineData = [];
-    const groupMap = {};
-
-    currentLooms.forEach(l => {
-      const dbLoom = dbLooms.find(dbl => dbl.loom_number === l.loom_number || dbl.loom_number === `L-${l.machine}`);
-      const loomGroup = dbLoom?.loom_group || (l.serial <= 5 ? 'Group 1' : l.serial <= 10 ? 'Group 2' : l.serial <= 15 ? 'Group 3' : 'Group 4');
-
-      if (group && group !== 'all' && loomGroup !== group) return;
-
-      const mData = {
-        group: loomGroup,
-        machine: l.loom_number,
-        weaver: dbLoom?.assigned_weaver_id?.name || 'Unassigned',
-        efficiency: l.efficiency,
-        stops: l.stops,
-        fabric: Math.round(l.meters)
-      };
-
-      machineData.push(mData);
-
-      if (!groupMap[loomGroup]) {
-        groupMap[loomGroup] = { name: loomGroup, totalEfficiency: 0, count: 0, totalStops: 0, fabricLength: 0 };
-      }
-      groupMap[loomGroup].totalEfficiency += l.efficiency;
-      groupMap[loomGroup].count += 1;
-      groupMap[loomGroup].totalStops += l.stops;
-      groupMap[loomGroup].fabricLength += Math.round(l.meters);
+    const value = await performancePromise;
+    groupPerformanceCache.set(cacheKey, {
+      value,
+      expiresAt: Date.now() + GROUP_PERFORMANCE_CACHE_TTL_MS,
     });
-
-    const groupData = Object.values(groupMap).map(g => ({
-      name: g.name,
-      avgEfficiency: g.count > 0 ? Math.round((g.totalEfficiency / g.count) * 10) / 10 : 0,
-      totalStops: g.totalStops,
-      fabricLength: g.fabricLength
-    }));
-
-    res.json({ groups: groupData, machines: machineData });
+    res.json(value);
   } catch (error) {
     console.error('Group performance error:', error);
     res.status(500).json({ error: 'Failed to fetch group performance' });
+  } finally {
+    groupPerformanceInFlight.delete(cacheKey);
   }
 });
 

@@ -289,9 +289,13 @@ router.post('/weaver-loom-mapping', checkRole(), async (req, res) => {
 
     const [loom, weaver] = await Promise.all([
       Loom.findOne({ _id: loomId, factory_id: factoryId }),
-      Employee.findOne({ _id: weaverId, factory_id: factoryId, type: 'Weaver' }),
+      // Employee records use the lowercase value "weaver". Resolve by id and
+      // factory first so older records using "Weaver" remain compatible too.
+      Employee.findOne({ _id: weaverId, factory_id: factoryId }),
     ]);
-    if (!loom || !weaver) return res.status(404).json({ error: 'Loom or weaver not found in this factory' });
+    if (!loom || !weaver || String(weaver.type || '').trim().toLowerCase() !== 'weaver') {
+      return res.status(404).json({ error: 'Loom or weaver not found in this factory' });
+    }
     await Loom.findOneAndUpdate(
       { _id: loomId, factory_id: factoryId },
       { assigned_weaver_id: weaverId },

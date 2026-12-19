@@ -1,10 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function ProductionMonitoringReport({ data, loading: parentLoading }) {
   const [filters, setFilters] = useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'all',
+    status: 'all'
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
     date: new Date().toISOString().split('T')[0],
     shift: 'all',
     status: 'all'
@@ -29,7 +35,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       setLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/looms?date=${filters.date}&shift=${filters.shift}`,
+          `${API_URL}/api/looms?date=${appliedFilters.date}&shift=${appliedFilters.shift}`,
           { withCredentials: true }
         );
         setFetchedLooms(response.data.looms || []);
@@ -42,7 +48,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
     };
 
     fetchLoomsForDate();
-  }, [filters.date, filters.shift]);
+  }, [appliedFilters.date, appliedFilters.shift]);
 
   const looms = hasFetched ? fetchedLooms : initialLooms;
 
@@ -70,7 +76,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
 
     // Apply filters
     const filtered = processed.filter(item => {
-      if (filters.status !== 'all' && item.status !== filters.status) return false;
+      if (appliedFilters.status !== 'all' && item.status !== appliedFilters.status) return false;
       return true;
     });
 
@@ -92,7 +98,11 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       totalStops: filtered.filter(l => l.status === 'stopped' && l.rpm === 0).length,
       machinesRunning
     });
-  }, [looms, filters]);
+  }, [looms, appliedFilters]);
+
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
+  };
 
   const exportCSV = () => {
     if (reportData.length === 0) {
@@ -117,11 +127,11 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `production-monitoring-report-${filters.date}.csv`;
+    a.download = `production-monitoring-report-${appliedFilters.date}.csv`;
     a.click();
   };
 
-  if (parentLoading || loading) return <LoadingSpinner />;
+  if (parentLoading || loading) return <LoadingScreen label="Loading production report..." />;
 
   return (
     <div className="analytics-page space-y-6">
@@ -163,10 +173,18 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
               <option value="stopped">Stopped</option>
             </select>
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={loading}
+              className="flex-1 px-3 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? 'Loading...' : 'Apply Filter'}
+            </button>
             <button
               onClick={exportCSV}
-              className="w-full px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-semibold hover:bg-emerald-700 shadow-sm"
+              className="flex-1 px-3 py-2 bg-emerald-600 text-white rounded-md text-sm font-semibold hover:bg-emerald-700 shadow-sm"
             >
               Export CSV
             </button>
@@ -246,14 +264,6 @@ function StatBox({ label, value, color = 'text-slate-600' }) {
     <div className="bg-white rounded-lg border border-slate-200 p-3 shadow-xs">
       <p className="text-xs text-gray-500 mb-1 font-medium">{label}</p>
       <p className={`text-2xl font-bold font-mono ${color}`}>{value}</p>
-    </div>
-  );
-}
-
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div>
     </div>
   );
 }

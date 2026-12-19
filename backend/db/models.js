@@ -15,7 +15,27 @@ const models = {
   humidity_logs: create('humidity_logs', ['factory_id', 'timestamp', 'humidity', 'temperature', 'sensor_id', 'location'], { orderBy: { timestamp: 'desc' }, relations: { factory_id: 'factories' } }),
   long_stops: create('long_stops', ['loom_id', 'factory_id', 'start_time', 'end_time', 'duration_minutes', 'reason', 'shift', 'resolved', 'notes'], { orderBy: { start_time: 'desc' }, relations: { loom_id: 'looms', factory_id: 'factories' } }),
   loom_logs: create('loom_logs', ['loom_id', 'factory_id', 'timestamp', 'status', 'rpm', 'picks', 'stop_reason', 'efficiency', 'shift'], { orderBy: { timestamp: 'desc' }, relations: { loom_id: 'looms', factory_id: 'factories' } }),
-  loom_groups: create('loom_groups', ['name', 'factory_id', 'description', 'assigned_employee_id', 'assigned_employee_name', 'looms'], { orderBy: { id: 'asc' }, relations: { assigned_employee_id: 'employees', factory_id: 'factories' }, customPopulates: { looms: async (ids) => prisma.looms.findMany({ where: { id: { in: Array.isArray(ids) ? ids : [] } }, orderBy: { id: 'asc' } }) } }),
+  loom_groups: create('loom_groups', ['name', 'factory_id', 'description', 'assigned_employee_id', 'assigned_employee_name', 'looms'], {
+    orderBy: { id: 'asc' },
+    relations: { assigned_employee_id: 'employees', factory_id: 'factories' },
+    customPopulates: {
+      looms: async (ids) => {
+        const rows = await prisma.looms.findMany({
+          where: { id: { in: Array.isArray(ids) ? ids.map(Number).filter(Number.isInteger) : [] } },
+          select: { id: true, loom_number: true, status: true, efficiency: true },
+          orderBy: { id: 'asc' },
+        });
+
+        // Keep group responses JSON-safe. The full loom model contains BigInt
+        // counters, while this screen only needs these four fields.
+        return rows.map((loom) => ({
+          ...loom,
+          _id: loom.id,
+          efficiency: loom.efficiency == null ? loom.efficiency : Number(loom.efficiency),
+        }));
+      },
+    },
+  }),
   looms: create('looms', ['loom_number', 'factory_id', 'loom_group', 'article_id', 'order_id', 'beam_id', 'assigned_weaver_id', 'status', 'rpm', 'efficiency', 'current_picks', 'target_picks', 'is_active', 'last_online'], { orderBy: { id: 'asc' }, relations: { article_id: 'articles', order_id: 'orders', beam_id: 'beams_looms_beam_idTobeams', assigned_weaver_id: 'employees', factory_id: 'factories' }, populateTargets: { _id: { delegate: 'looms' } } }),
   orders: create('orders', ['order_number', 'factory_id', 'article_id', 'customer_name', 'total_length', 'produced_length', 'remaining_length', 'start_date', 'target_date', 'completion_date', 'status'], { orderBy: { id: 'asc' }, relations: { article_id: 'articles', factory_id: 'factories' } }),
   permissions: create('permissions', ['name', 'code', 'action', 'description', 'is_active'], { orderBy: { id: 'asc' } }),

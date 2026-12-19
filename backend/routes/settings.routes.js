@@ -8,6 +8,7 @@ const Role = require('../models/Role.model');
 const User = require('../models/User.model');
 const Factory = require('../models/Factory.model');
 const { prisma } = require('../db');
+const rawDataService = require('../services/rawDataService');
 
 const generateUserId = () => `user_${crypto.randomBytes(6).toString('hex')}`;
 
@@ -132,6 +133,7 @@ router.put('/', checkRole(), async (req, res) => {
     settings.updated_at = new Date();
 
     const savedSettings = await settings.save();
+    rawDataService.clearShiftSettingsCache(factoryId);
     res.json({ settings: savedSettings });
   } catch (error) {
     console.error('Update settings error:', error);
@@ -286,12 +288,12 @@ router.get('/users', checkRole(), async (req, res) => {
     const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 50;
     const skip = (page - 1) * limit;
     const [users, total] = await Promise.all([
+      // Return only columns from the users table. Do not populate role_id or
+      // factory_id here because those relations can contain permissions/menu data.
       User.find(query, { password: 0, _id: 0 })
         .sort({ user_id: 1 })
         .skip(skip)
-        .limit(limit)
-        .populate('role_id')
-        .populate('factory_id'),
+        .limit(limit),
       User.countDocuments(query),
     ]);
 

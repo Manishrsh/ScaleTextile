@@ -6,7 +6,7 @@ const axios = require('axios');
 const User = require('../models/User.model');
 const UserSession = require('../models/UserSession.model');
 const Role = require('../models/Role.model');
-const { authenticateUser } = require('../middleware/auth.middleware');
+const { authenticateUser, clearAuthCache } = require('../middleware/auth.middleware');
 
 // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
 
@@ -258,6 +258,7 @@ router.post('/logout', authenticateUser, async (req, res) => {
     const token = req.cookies.session_token || req.headers.authorization?.substring(7);
     if (token) {
       await UserSession.deleteOne({ session_token: token });
+      clearAuthCache(token);
     }
 
     res.clearCookie('session_token', {

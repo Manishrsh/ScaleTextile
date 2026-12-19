@@ -1,6 +1,15 @@
 const RawData = require('../models/RawData.model');
 const Loom = require('../models/Loom.model');
 const Settings = require('../models/Settings.model');
+const { prisma } = require('../db');
+
+const DEFAULT_SHIFT_TIMINGS = {
+  shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+  shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+  shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
+};
+const SHIFT_SETTINGS_CACHE_TTL_MS = 30 * 1000;
+const shiftSettingsCache = new Map();
 
 
 function parseJSON(val) {
@@ -38,6 +47,22 @@ function formatDate(val) {
   return String(val);
 }
 
+function timeToMinutes(value) {
+  if (!value) return null;
+  const parts = String(value).split(':').map(Number);
+  if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+  return parts[0] * 60 + parts[1];
+}
+
+function isWithinShiftWindow(value, window) {
+  const current = timeToMinutes(value);
+  const start = timeToMinutes(window?.start);
+  const end = timeToMinutes(window?.end);
+  if (current === null || start === null || end === null) return true;
+  if (start < end) return current >= start && current < end;
+  return current >= start || current < end;
+}
+
 async function getLatestDocument() {
   return RawData.findOne();
 }
@@ -55,20 +80,33 @@ async function getParsedShifts(filters = {}) {
     if (filters.date) {
       const date = String(filters.date).trim();
       const compactDate = date.replace(/-/g, '');
-      const exactDateRows = await RawData.find({ date: { $in: [date, compactDate] } }).limit(200);
-      const recentRows = await RawData.find().limit(200);
-      const rowsById = new Map([...exactDateRows, ...recentRows].map((row) => [row.id, row]));
-      docs = [...rowsById.values()]
-        .filter((row) => row.date === date || row.date === compactDate || JSON.stringify(row.shifts || []).includes(date) || JSON.stringify(row.shifts || []).includes(compactDate))
-        .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || (row.time >= filters.shift_window.start && row.time < filters.shift_window.end))
+      // The date column is indexed. Keep this query sargable instead of
+      // loading recent JSON blobs and scanning them with JSON.stringify().
+      // Only shifts/date/time are needed here; aircon/order JSON is loaded
+      // separately only after a matching shift has been found.
+      const rowLimit = filters.latest_only ? 1 : 200;
+      docs = (await prisma.raw_data.findMany({
+        where: { date: { in: [date, compactDate] } },
+        orderBy: { id: 'desc' },
+        take: rowLimit,
+        select: { id: true, date: true, time: true, shifts: true },
+      }))
+        .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || isWithinShiftWindow(row.time, filters.shift_window))
         .sort((a, b) => b.id - a.id)
-        .slice(0, 200);
+        .slice(0, rowLimit);
     } else if (filters.start_date || filters.end_date) {
       const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
       const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
+      const compactStart = start.replace(/-/g, '');
+      const compactEnd = end.replace(/-/g, '');
       docs = await RawData.find({
-        $or: [{ date: { $gte: start, $lte: end } }, { date: '' }, { date: null }],
-      }).limit(200);
+        $or: [
+          { date: { $gte: start, $lte: end } },
+          { date: { $gte: compactStart, $lte: compactEnd } },
+          { date: '' },
+          { date: null },
+        ],
+      }).sort({ id: -1 }).limit(200);
     } else {
       const latest = await RawData.find().limit(1);
       docs = latest;
@@ -90,24 +128,19 @@ async function getParsedShifts(filters = {}) {
    * ---------------------------------------------------------
    */
 
-  let shiftSettings = null;
+  let shiftSettings = filters.shift_timings || null;
 
-  try {
-    const settingsDoc = await Settings.findOne(
-      filters.factory_id
-        ? { factory_id: filters.factory_id }
-        : {}
-    );
-
-    if (settingsDoc?.shift_timings) {
-      shiftSettings = settingsDoc.shift_timings;
+  if (!shiftSettings) {
+    try {
+      // Reuse the same short-lived/in-flight settings lookup as the route.
+      // This allows the route to start settings and raw-data work together.
+      shiftSettings = await getshifttime(filters.shift, filters.factory_id);
+    } catch (e) {
+      console.error(
+        'Failed to load settings in rawDataService:',
+        e
+      );
     }
-
-  } catch (e) {
-    console.error(
-      'Failed to load settings in rawDataService:',
-      e
-    );
   }
 
 
@@ -675,38 +708,42 @@ async function getParsedShifts(filters = {}) {
   }
 
 
-  console.log(
-    "Final parsed shifts:",
-    mapped.length
-  );
-
   return mapped;
 }
 
 
 async function getshifttime(shift, factory_id) {
-  try {
-    const settings = await Settings.findOne(factory_id ? { factory_id } : {});
-    if (settings?.shift_timings) {
-      return settings.shift_timings;
-    }
-    return {
-      shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
-      shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
-      shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
-    };
-  } catch (error) {
-    console.error('Get shift time error:', error);
-    return {
-      shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
-      shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
-      shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
-    };
-  }
+  const cacheKey = factory_id == null ? 'default' : String(factory_id);
+  const now = Date.now();
+  const cached = shiftSettingsCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached.promise;
+
+  const entry = {
+    expiresAt: now + SHIFT_SETTINGS_CACHE_TTL_MS,
+    promise: null,
+  };
+  entry.promise = Promise.resolve()
+    .then(() => Settings.findOne(factory_id ? { factory_id } : {}))
+    .then((settings) => settings?.shift_timings || DEFAULT_SHIFT_TIMINGS)
+    .catch((error) => {
+      console.error('Get shift time error:', error);
+      shiftSettingsCache.delete(cacheKey);
+      return DEFAULT_SHIFT_TIMINGS;
+    });
+  shiftSettingsCache.set(cacheKey, entry);
+  return entry.promise;
 }
 
-async function getAirconData() {
-  const latest = await getLatestDocument();
+function clearShiftSettingsCache(factory_id) {
+  if (factory_id == null) {
+    shiftSettingsCache.clear();
+    return;
+  }
+  shiftSettingsCache.delete(String(factory_id));
+}
+
+async function getAirconData(latestDocument) {
+  const latest = latestDocument || await getLatestDocument();
   if (!latest) return { aircon: [], avg_humidity: 60 };
 
   const airconRaw = parseJSON(latest.aircon);
@@ -725,8 +762,8 @@ async function getAirconData() {
   return { aircon, avg_humidity };
 }
 
-async function getOrderData() {
-  const latest = await getLatestDocument();
+async function getOrderData(latestDocument) {
+  const latest = latestDocument || await getLatestDocument();
   if (!latest) return [];
 
   const ordersRaw = parseJSON(latest.order_data);
@@ -753,23 +790,47 @@ async function getLongStopsData(filters = {}) {
      * ---------------------------------------------------------
      */
 
+    const select = { id: true, date: true, time: true, long_stops: true };
     if (filters.date) {
       const date = String(filters.date).trim();
       const compactDate = date.replace(/-/g, '');
-      const exactDateRows = await RawData.find({ date: { $in: [date, compactDate] } }).limit(50);
-      const recentRows = await RawData.find().limit(50);
-      const rowsById = new Map([...exactDateRows, ...recentRows].map((row) => [row.id, row]));
-      const candidates = [...rowsById.values()].filter((row) => row.date === date || row.date === compactDate || JSON.stringify(row.long_stops || []).includes(date) || JSON.stringify(row.long_stops || []).includes(compactDate));
-      docs = candidates.filter((row) => parseJSON(row.long_stops).length).sort((a, b) => b.id - a.id).slice(0, 50);
-      if (!docs.length) docs = candidates.sort((a, b) => b.id - a.id).slice(0, 50);
+      // raw_data.date is the authoritative, indexed snapshot date. Select
+      // only the long-stops payload; aircon/order/shifts are not needed here.
+      docs = await prisma.raw_data.findMany({
+        where: { date: { in: [date, compactDate] } },
+        orderBy: { id: 'desc' },
+        take: 50,
+        select,
+      });
+    } else if (filters.start_date || filters.end_date) {
+      const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
+      const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
+      const compactStart = start.replace(/-/g, '');
+      const compactEnd = end.replace(/-/g, '');
+      docs = await prisma.raw_data.findMany({
+        where: {
+          OR: [
+            { date: { gte: start, lte: end } },
+            { date: { gte: compactStart, lte: compactEnd } },
+            { date: '' },
+            { date: null },
+          ],
+        },
+        orderBy: { id: 'desc' },
+        take: 50,
+        select,
+      });
     } else {
-      docs = (await RawData.find().limit(50)).filter((row) => parseJSON(row.long_stops).length);
+      docs = await prisma.raw_data.findMany({
+        orderBy: { id: 'desc' },
+        take: 50,
+        select,
+      });
     }
 
-    console.log(
-      "Long stops PostgreSQL rows:",
-      docs.length
-    );
+    docs = docs
+      .map((row) => ({ ...row, long_stops: parseJSON(row.long_stops) }))
+      .filter((row) => row.long_stops.length);
 
   } catch (error) {
 
@@ -812,12 +873,6 @@ async function getLongStopsData(filters = {}) {
       });
     }
   }
-
-
-  console.log(
-    "Total parsed long stops:",
-    allLongStops.length
-  );
 
 
   /*
@@ -1137,33 +1192,6 @@ async function getLongStopsData(filters = {}) {
   }
 
 
-  /*
-   * ---------------------------------------------------------
-   * DEBUG
-   * ---------------------------------------------------------
-   */
-
-  console.log(
-    "Final long stops:",
-    mapped.length
-  );
-
-  console.log(
-    "Long stop filter:",
-    JSON.stringify(
-      {
-        date: filters.date,
-        shift: filters.shift,
-        shift_window:
-          filters.shift_window,
-        machine: filters.machine
-      },
-      null,
-      2
-    )
-  );
-
-
   return mapped;
 }
 
@@ -1205,6 +1233,7 @@ module.exports = {
   parseJSON,
   cleanArticle,
   getshifttime,
+  clearShiftSettingsCache,
   getLatestDocument,
   getParsedShifts,
   getAirconData,

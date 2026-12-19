@@ -1,10 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function WeaverAssignmentScreen() {
   const [filters, setFilters] = useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'A'
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
     date: new Date().toISOString().split('T')[0],
     shift: 'A'
   });
@@ -15,15 +20,11 @@ function WeaverAssignmentScreen() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async (activeFilters = appliedFilters) => {
     try {
       setLoading(true);
       const [loomsRes, employeesRes] = await Promise.all([
-        axios.get(`${API_URL}/api/looms`, { withCredentials: true }),
+        axios.get(`${API_URL}/api/looms`, { params: activeFilters, withCredentials: true }),
         axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true })
       ]);
       setLooms(loomsRes.data.looms || []);
@@ -43,6 +44,14 @@ function WeaverAssignmentScreen() {
     } finally {
       setLoading(false);
     }
+  }, [appliedFilters]);
+
+  useEffect(() => {
+    fetchData(appliedFilters);
+  }, [fetchData, appliedFilters]);
+
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
   };
 
   const handleAssignment = (loomId, employeeId) => {
@@ -108,7 +117,7 @@ function WeaverAssignmentScreen() {
 
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input
@@ -132,18 +141,22 @@ function WeaverAssignmentScreen() {
               <option value="C">Shift C</option>
             </select>
           </div>
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={loading || saving}
+            className="w-full px-4 py-2 text-white font-medium rounded-md text-sm shadow-sm transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+          >
+            {loading ? 'Loading...' : 'Apply Filter'}
+          </button>
         </div>
       </div>
 
       {/* Table */}
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <p className="text-gray-600">Loading data...</p>
-            </div>
-          </div>
+          <LoadingScreen label="Loading assignments..." />
         ) : (
           <table className="w-full">
             <thead className="bg-slate-50">

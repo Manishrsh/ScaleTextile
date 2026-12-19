@@ -16,34 +16,45 @@ function GroupPerformanceScreen() {
     shift: 'all',
     group: 'all'
   });
+  const [appliedFilters, setAppliedFilters] = useState({
+    date: new Date().toISOString().split('T')[0],
+    shift: 'all',
+    group: 'all'
+  });
   const [groups, setGroups] = useState([]);
   const [machines, setMachines] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [availableGroups, setAvailableGroups] = useState([]);
 
   useEffect(() => {
-    fetchData();
-  }, [filters]);
+    const fetchData = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get(`${API_URL}/api/analytics/group-performance`, {
+          params: appliedFilters,
+          withCredentials: true
+        });
+        setGroups(response.data.groups || []);
+        setMachines(response.data.machines || []);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const response = await axios.get(`${API_URL}/api/analytics/group-performance`, {
-        params: filters,
-        withCredentials: true
-      });
-      setGroups(response.data.groups || []);
-      setMachines(response.data.machines || []);
-      
-      // Update available groups list if not set
-      if (availableGroups.length === 0 && response.data.groups) {
-        setAvailableGroups(response.data.groups.map(g => g.name));
+        // Update available groups list if not set
+        if (response.data.groups) {
+          setAvailableGroups((currentGroups) => (
+            currentGroups.length === 0 ? response.data.groups.map(g => g.name) : currentGroups
+          ));
+        }
+      } catch (error) {
+        console.error('Failed to fetch group performance:', error);
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Failed to fetch group performance:', error);
-    } finally {
-      setLoading(false);
-    }
+    };
+
+    fetchData();
+  }, [appliedFilters]);
+
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
   };
 
   const comparisonChart = {
@@ -91,7 +102,7 @@ function GroupPerformanceScreen() {
       </div>
       {/* Filters */}
       <div className="analytics-panel p-5">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
             <input type="date" value={filters.date} onChange={(e) => setFilters({...filters, date: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
@@ -112,12 +123,23 @@ function GroupPerformanceScreen() {
               {availableGroups.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </div>
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={loading}
+            className="w-full px-4 py-2 text-white font-medium rounded-md text-sm shadow-sm transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70 flex items-center justify-center gap-2"
+            style={{ backgroundColor: 'rgb(29, 78, 216)' }}
+            data-testid="group-performance-apply-filters"
+          >
+            {loading && <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />}
+            {loading ? 'Loading...' : 'Apply Filter'}
+          </button>
         </div>
       </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {loading && <div className="col-span-3 text-center py-4">Loading data...</div>}
+        {loading && <div className="col-span-3 text-center py-4 text-sm text-slate-500">Loading data...</div>}
         {groups.map(group => (
               <div key={group.name} className="analytics-panel p-4">
             <p className="text-sm font-bold mb-2" style={{ color: 'rgb(29, 78, 216)' }}>{group.name}</p>

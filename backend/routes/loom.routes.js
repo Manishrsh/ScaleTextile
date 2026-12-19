@@ -24,62 +24,61 @@ router.get('/', async (req, res) => {
   try {
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
-    const { group, date, shift, machine, weaver } = req.query;
-    console.log(shift, "shift")
+    const { group, date, shift: requestedShift, machine, weaver } = req.query;
+    const normalizedShift = requestedShift?.replace(/^shift\s*/i, '').trim().toUpperCase();
+    const shift = normalizedShift === 'ALL' ? 'all' : (normalizedShift || undefined);
 
-    if (factoryId) {
+    // Historical/current-shift lookups are read-only. Do not sync every loom
+    // before answering a filtered request.
+    if (!date && (!shift || shift === 'all')) {
       await rawDataService.syncLoomsTable(factoryId);
     }
 
+    // Start settings and the indexed raw-data query together. getParsedShifts
+    // joins the same in-flight settings lookup when it applies shift rules.
+    const [, currentShifts] = await Promise.all([
+      rawDataService.getshifttime(shift, factoryId),
+      rawDataService.getParsedShifts({
+        shift,
+        date: date || undefined,       // date from query param or latest raw_data row
+        factory_id: factoryId,
+      }),
+    ]);
 
+    // Avoid all metadata reads when the requested date/shift has no data.
+    if (!currentShifts.length) return res.json({ looms: [] });
 
-    const shiftConfig = await rawDataService.getshifttime(shift, factoryId);
-
-    const shiftMapping = {
-      A: shiftConfig?.shift_a,
-      B: shiftConfig?.shift_b,
-      C: shiftConfig?.shift_c
-    };
-
-    const selectedShift = shiftMapping[shift];
-
-    console.log(shift, "selectedShift", selectedShift);
-
-    const currentShifts = await rawDataService.getParsedShifts({
-      shift,
-      shift_window: selectedShift,   // { start, end, name } – filter by actual time window
-      date: date || undefined,       // date from query param or latest raw_data row
-      factory_id: factoryId
-    });
-
-    console.log(currentShifts)
-
-
-    let dbLooms = [];
-    if (factoryId) {
-      let query = { factory_id: factoryId };
-      if (group && group !== 'all') {
-        query.loom_group = group;
-      }
-      // Filter by weaver at the DB level when an id/employee_id is passed in
-      if (weaver && weaver !== 'all') {
-        query.assigned_weaver_id = weaver;
-      }
-      dbLooms = await Loom.find(query)
-        .populate('assigned_weaver_id', 'name employee_id')
-        .populate('article_id', 'article_code name')
-        .populate('order_id', 'order_number customer_name');
+    let query = { factory_id: factoryId };
+    if (group && group !== 'all') {
+      query.loom_group = group;
+    }
+    // Apply the database-level filter only for a numeric employee ID. Weaver
+    // names are filtered below after the employee relation is loaded.
+    if (weaver && weaver !== 'all' && /^\d+$/.test(String(weaver))) {
+      query.assigned_weaver_id = Number(weaver);
     }
 
-    const airconInfo = await rawDataService.getAirconData();
-    const orderData = await rawDataService.getOrderData();
+    const [dbLooms, latestDocument] = await Promise.all([
+      // Only fields used by this response are selected; article/order are not.
+      Loom.find(query, 'loom_number factory_id loom_group assigned_weaver_id target_picks')
+        .populate('assigned_weaver_id', 'name employee_id'),
+      rawDataService.getLatestDocument()
+    ]);
+    const [airconInfo, orderData] = await Promise.all([
+      rawDataService.getAirconData(latestDocument),
+      rawDataService.getOrderData(latestDocument)
+    ]);
+
+    const dbLoomsByNumber = new Map(dbLooms.map((loom) => [loom.loom_number, loom]));
+    const airconByMachine = new Map(airconInfo.aircon.map((item) => [item.machine, item]));
+    const orderByMachine = new Map(orderData.map((item) => [item.machine, item]));
 
     // Map each machine 01-20
     const looms = currentShifts.map(s => {
-      const dbLoom = dbLooms.find(dbl => dbl.loom_number === s.loom_number || dbl.loom_number === `L-${s.machine}`);
+      const dbLoom = dbLoomsByNumber.get(s.loom_number) || dbLoomsByNumber.get(`L-${s.machine}`);
       if (!dbLoom) return null;
-      const aircon = airconInfo.aircon.find(a => a.machine === s.machine);
-      const order = orderData.find(o => o.machine === s.machine);
+      const aircon = airconByMachine.get(s.machine);
+      const order = orderByMachine.get(s.machine);
 
       if (group && group !== 'all' && dbLoom && dbLoom.loom_group !== group) {
         return null;
@@ -169,6 +168,27 @@ router.get('/groups/list', async (req, res) => {
   } catch (error) {
     console.error('Get groups error:', error);
     res.status(500).json({ error: 'Failed to fetch loom groups' });
+  }
+});
+
+// Get the machine-master loom inventory for the logged-in user's factory.
+// This endpoint intentionally returns database looms only; it does not sync or
+// merge raw shift data and it never accepts a client-supplied factory id.
+router.get('/machine-master', async (req, res) => {
+  try {
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+
+    const looms = await Loom.find(
+      { factory_id: factoryId },
+      'loom_number factory_id status rpm efficiency current_picks target_picks is_active last_online assigned_weaver_id'
+    )
+      .sort('loom_number');
+
+    res.json({ looms });
+  } catch (error) {
+    console.error('Get machine-master looms error:', error);
+    res.status(500).json({ error: 'Failed to fetch machine-master looms' });
   }
 });
 

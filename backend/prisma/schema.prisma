@@ -279,6 +279,7 @@ model looms {
 
   @@unique([factory_id, loom_number], map: "unique_factory_loom")
   @@index([factory_id, loom_group], map: "idx_looms_factory_group")
+  @@index([factory_id, assigned_weaver_id], map: "idx_looms_factory_weaver")
   @@index([status], map: "idx_looms_status")
   @@index([assigned_weaver_id], map: "idx_looms_weaver")
 }
@@ -408,6 +409,7 @@ model raw_data {
 
   @@unique([date, time], map: "idx_raw_data_date_time_unique")
   @@index([date, time], map: "idx_raw_data_date_time")
+  @@index([date, id(sort: Desc)], map: "idx_raw_data_date_id_desc")
 }
 
 model roles {

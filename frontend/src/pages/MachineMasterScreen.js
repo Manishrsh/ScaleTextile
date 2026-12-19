@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Cpu, Plus, Pencil, Trash, X, Check, Funnel } from '@phosphor-icons/react';
+import { Cpu, Plus, Pencil, Trash, X, Check } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function MachineMasterScreen() {
   const [machines, setMachines] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [selectedGroup, setSelectedGroup] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [editingMachine, setEditingMachine] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -16,35 +14,16 @@ function MachineMasterScreen() {
     type: 'Automatic',
     location: '',
     status: 'active',
-    loom_group: ''
   });
 
   useEffect(() => {
-    fetchGroups();
     fetchMachines();
   }, []);
-
-  useEffect(() => {
-    fetchMachines();
-  }, [selectedGroup]);
-
-  const fetchGroups = async () => {
-    try {
-      const response = await axios.get(`${API_URL}/api/looms/groups/list`, { withCredentials: true });
-      setGroups(response.data.groups || []);
-    } catch (error) {
-      console.error('Failed to fetch groups:', error);
-    }
-  };
 
   const fetchMachines = async () => {
     try {
       setLoading(true);
-      let url = `${API_URL}/api/looms`;
-      if (selectedGroup !== 'all') {
-        url += `?group=${encodeURIComponent(selectedGroup)}`;
-      }
-      const response = await axios.get(url, { withCredentials: true });
+      const response = await axios.get(`${API_URL}/api/looms/machine-master`, { withCredentials: true });
       setMachines(response.data.looms || []);
     } catch (error) {
       console.error('Failed to fetch machines:', error);
@@ -80,7 +59,6 @@ function MachineMasterScreen() {
       type: machine.type || 'Automatic',
       location: machine.location || '',
       status: machine.status,
-      loom_group: machine.loom_group || ''
     });
     setShowForm(true);
   };
@@ -110,7 +88,7 @@ function MachineMasterScreen() {
           </div>
           <div>
             <h3 className="text-lg font-bold text-slate-800">Machine Master</h3>
-            <p className="text-xs text-slate-500">Configure factory machine inventory, types, location, and group assignments.</p>
+            <p className="text-xs text-slate-500">Manage loom inventory for your factory.</p>
           </div>
         </div>
 
@@ -118,7 +96,7 @@ function MachineMasterScreen() {
           onClick={() => {
             setShowForm(true);
             setEditingMachine(null);
-            setFormData({ loom_number: '', type: 'Automatic', location: '', status: 'active', loom_group: '' });
+            setFormData({ loom_number: '', type: 'Automatic', location: '', status: 'active' });
           }}
           className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-sm shadow-blue-600/20 active:scale-[0.99]"
         >
@@ -127,25 +105,10 @@ function MachineMasterScreen() {
         </button>
       </div>
 
-      {/* Filter & Count Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Funnel size={18} className="text-slate-400" />
-          <label className="text-xs font-semibold text-slate-600">Filter by Group:</label>
-          <select
-            value={selectedGroup}
-            onChange={(e) => setSelectedGroup(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
-          >
-            <option value="all">All Groups</option>
-            {groups.map((group) => (
-              <option key={group} value={group}>{group}</option>
-            ))}
-          </select>
-        </div>
-
+      {/* Loom count */}
+      <div className="flex justify-end">
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500">Total Machines:</span>
+          <span className="text-xs text-slate-500">Total Looms:</span>
           <span className="px-3 py-1 bg-blue-50 text-blue-700 font-bold rounded-full text-xs border border-blue-100">
             {machines.length}
           </span>
@@ -208,19 +171,6 @@ function MachineMasterScreen() {
                 <option value="inactive">Inactive</option>
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Assign Loom Group</label>
-              <select
-                value={formData.loom_group}
-                onChange={(e) => setFormData({...formData, loom_group: e.target.value})}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
-              >
-                <option value="">None</option>
-                {groups.map((group) => (
-                  <option key={group} value={group}>{group}</option>
-                ))}
-              </select>
-            </div>
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
@@ -248,7 +198,6 @@ function MachineMasterScreen() {
           <thead className="bg-slate-50/80 border-b border-slate-200/80">
             <tr>
               <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Machine Number</th>
-              <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Loom Group</th>
               <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Type</th>
               <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Location</th>
               <th className="px-5 py-2.5 text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
@@ -260,15 +209,6 @@ function MachineMasterScreen() {
               machines.map((machine) => (
                 <tr key={machine._id} className="hover:bg-blue-50/20 transition-colors duration-150">
                   <td className="px-5 py-2.5 font-bold font-mono text-slate-800">{machine.loom_number}</td>
-                  <td className="px-5 py-2.5">
-                    {machine.loom_group ? (
-                      <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200/60 rounded-full text-xs font-semibold">
-                        {machine.loom_group}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400 text-xs italic">-</span>
-                    )}
-                  </td>
                   <td className="px-5 py-2.5 text-slate-600">{machine.type || 'Automatic'}</td>
                   <td className="px-5 py-2.5 text-slate-600">{machine.location || 'Main Floor'}</td>
                   <td className="px-5 py-2.5">
@@ -311,7 +251,7 @@ function MachineMasterScreen() {
               ))
             ) : (
               <tr>
-                <td colSpan="6" className="px-5 py-8 text-center text-slate-400 italic">
+                <td colSpan="5" className="px-5 py-8 text-center text-slate-400 italic">
                   {loading ? 'Loading machines...' : 'No machines found.'}
                 </td>
               </tr>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -8,6 +9,11 @@ function ReportsPage() {
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState({
+    start_date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    end_date: new Date().toISOString().split('T')[0]
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
+    report: 'machine',
     start_date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     end_date: new Date().toISOString().split('T')[0]
   });
@@ -25,9 +31,9 @@ function ReportsPage() {
   const generateReport = useCallback(async () => {
     setLoading(true);
     try {
-      const report = reports.find(r => r.id === activeReport);
+      const report = reports.find(r => r.id === appliedFilters.report);
       const response = await axios.get(
-        `${API_URL}${report.endpoint}?start_date=${dateRange.start_date}&end_date=${dateRange.end_date}`,
+        `${API_URL}${report.endpoint}?start_date=${appliedFilters.start_date}&end_date=${appliedFilters.end_date}`,
         { withCredentials: true }
       );
       setReportData(response.data);
@@ -36,34 +42,41 @@ function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeReport, dateRange]);
+  }, [appliedFilters]);
 
   useEffect(() => {
     generateReport();
   }, [generateReport]);
+
+  const applyFilters = () => {
+    setAppliedFilters({
+      report: activeReport,
+      ...dateRange
+    });
+  };
 
   const exportCSV = () => {
     if (!reportData) return;
     let headers = [];
     let rows = [];
 
-    if (activeReport === 'machine') {
+    if (appliedFilters.report === 'machine') {
       const list = reportData.machine_report || [];
       headers = ['Loom Number', 'Article', 'Speed (RPM)', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Total Stops', 'Warp Stops', 'Filling Stops', 'Other Stops', 'Run (Hours)'];
       rows = list.map(i => [i.loom_number, i.article, i.speed, `${i.efficiency}%`, i.total_picks, i.total_meters, i.stops, i.warp_stops, i.filling_stops, i.other_stops, i.run_hours]);
-    } else if (activeReport === 'production') {
+    } else if (appliedFilters.report === 'production') {
       const list = reportData.production_report || [];
       headers = ['Date', 'Shift', 'Total Picks', 'Meters (m)', 'Avg Efficiency %', 'Avg RPM', 'Total Stops', 'Run (Hours)'];
       rows = list.map(i => [i.date, i.shift, i.total_picks, i.total_meters, `${i.avg_efficiency}%`, i.avg_speed, i.total_stops, i.run_hours]);
-    } else if (activeReport === 'shift-production') {
+    } else if (appliedFilters.report === 'shift-production') {
       const list = reportData.shift_report || [];
       headers = ['Shift', 'Active Machines', 'Total Picks', 'Meters (m)', 'Avg Efficiency %', 'Total Stops', 'Run (Hours)'];
       rows = list.map(i => [i.shift, i.machines_active, i.total_picks, i.total_meters, `${i.avg_efficiency}%`, i.total_stops, i.run_hours]);
-    } else if (activeReport === 'weaver') {
+    } else if (appliedFilters.report === 'weaver') {
       const list = reportData.weaver_report || [];
       headers = ['Weaver Name', 'Employee ID', 'Loom Number', 'Shift', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Stops'];
       rows = list.map(i => [i.weaver_name, i.employee_id, i.loom_number, i.shift, `${i.efficiency}%`, i.total_picks, i.total_meters, i.stops]);
-    } else if (activeReport === 'long-stops') {
+    } else if (appliedFilters.report === 'long-stops') {
       const list = reportData.long_stops_report || [];
       headers = ['Loom Number', 'Date', 'Shift', 'Start Time', 'End Time', 'Duration (Min)', 'Reason'];
       rows = list.map(i => [i.loom_number, i.date, i.shift, i.start_time, i.end_time, i.duration_minutes, i.reason]);
@@ -76,7 +89,7 @@ function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `${activeReport}_report.csv`);
+    link.setAttribute('download', `${appliedFilters.report}_report.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -92,7 +105,7 @@ function ReportsPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Report Type</label>
             <select
               value={activeReport}
-              onChange={(e) => setActiveReport(e.target.value)}
+            onChange={(e) => setActiveReport(e.target.value)}
               className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 font-medium text-sm"
             >
               {reports.map(report => (
@@ -121,12 +134,12 @@ function ReportsPage() {
         </div>
         <div className="mt-4 flex gap-4">
           <button
-            onClick={generateReport}
+            onClick={applyFilters}
             disabled={loading}
             className="px-6 py-2.5 text-white rounded-md font-semibold text-sm transition-colors shadow-sm disabled:opacity-50"
             style={{ backgroundColor: 'rgb(29, 78, 216)' }}
           >
-            {loading ? 'Generating...' : 'Refresh Report'}
+            {loading ? 'Loading...' : 'Apply Filter'}
           </button>
           {reportData && (
             <button
@@ -141,19 +154,16 @@ function ReportsPage() {
 
       {/* Report Display */}
       {loading ? (
-        <div className="bg-white rounded-lg border border-slate-200 p-12 text-center">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent mb-2"></div>
-          <p className="text-gray-500 text-sm font-medium">Loading report data from raw_data...</p>
-        </div>
+        <LoadingScreen label="Loading report data..." />
       ) : reportData ? (
         <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm overflow-x-auto">
           <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
             <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
-              {reports.find(r => r.id === activeReport)?.name}
+              {reports.find(r => r.id === appliedFilters.report)?.name}
             </h3>
             <span className="text-xs text-gray-500 font-mono">Live Data Source: raw_data</span>
           </div>
-          <ReportContent type={activeReport} data={reportData} />
+          <ReportContent type={appliedFilters.report} data={reportData} />
         </div>
       ) : null}
     </div>

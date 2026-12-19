@@ -6,10 +6,13 @@ const Loom = require('../models/Loom.model');
 
 router.use(authenticateUser);
 
+const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+
 // Get all groups for a factory
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
 
     const groups = await LoomGroup.find({ factory_id: factoryId })
       .populate('assigned_employee_id', 'name employee_id')
@@ -44,7 +47,8 @@ router.get('/:id', async (req, res) => {
 // Create new group (Admin only)
 router.post('/', checkRole(), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
     const { name, description, assigned_employee_id, assigned_employee_name } = req.body;
 
     // Check if group name already exists

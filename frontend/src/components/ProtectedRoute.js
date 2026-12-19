@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { isRouteAllowed } from '../lib/navigation';
+import LoadingScreen from './LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
-function ProtectedRoute({ children }) {
+function ProtectedRoute() {
   const [access, setAccess] = useState({ status: 'loading', user: null, menus: [] });
   const location = useLocation();
 
@@ -31,11 +32,7 @@ function ProtectedRoute({ children }) {
   }, []);
 
   if (access.status === 'loading') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-[#f3f8fe]" aria-label="Loading access permissions">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#2563eb]" role="status" aria-label="Loading" />
-      </main>
-    );
+    return <LoadingScreen label="Loading access permissions..." />;
   }
 
   if (access.status === 'unauthenticated') return <Navigate to="/login" replace state={{ from: location }} />;
@@ -51,7 +48,7 @@ function ProtectedRoute({ children }) {
     );
   }
 
-  return React.cloneElement(children, { user: access.user });
+  return <Outlet context={{ user: access.user }} />;
 }
 
 export default ProtectedRoute;

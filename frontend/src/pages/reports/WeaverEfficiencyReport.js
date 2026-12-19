@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import LoadingScreen from '../../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function WeaverEfficiencyReport({ data, loading: parentLoading }) {
   const [filters, setFilters] = useState({
+    weekStart: new Date().toISOString().split('T')[0],
+    shift: 'all'
+  });
+  const [appliedFilters, setAppliedFilters] = useState({
     weekStart: new Date().toISOString().split('T')[0],
     shift: 'all'
   });
@@ -16,7 +21,7 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
       setLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/reports/weaver?date=${filters.weekStart}&shift=${filters.shift}`,
+          `${API_URL}/api/reports/weaver?date=${appliedFilters.weekStart}&shift=${appliedFilters.shift}`,
           { withCredentials: true }
         );
         const list = response.data.weaver_report || [];
@@ -29,11 +34,15 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
     };
 
     fetchWeaverReport();
-  }, [filters]);
+  }, [appliedFilters]);
 
-  const filteredList = filters.shift === 'all' 
+  const handleApply = () => {
+    setAppliedFilters({ ...filters });
+  };
+
+  const filteredList = appliedFilters.shift === 'all'
     ? weaverList 
-    : weaverList.filter(w => w.shift === filters.shift);
+    : weaverList.filter(w => w.shift === appliedFilters.shift);
 
   const overallAvg = filteredList.length > 0
     ? (filteredList.reduce((sum, w) => sum + (w.efficiency || 0), 0) / filteredList.length).toFixed(1)
@@ -63,11 +72,11 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `weaver-efficiency-${filters.weekStart}.csv`;
+    a.download = `weaver-efficiency-${appliedFilters.weekStart}.csv`;
     a.click();
   };
 
-  if (loading || parentLoading) return <LoadingSpinner />;
+  if (loading || parentLoading) return <LoadingScreen label="Loading weaver report..." />;
 
   return (
     <div className="analytics-page space-y-6">
@@ -97,7 +106,16 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
               <option value="C">Shift C</option>
             </select>
           </div>
-          <div />
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={loading}
+              className="w-full px-4 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? 'Loading...' : 'Apply Filter'}
+            </button>
+          </div>
           <div className="flex items-end">
             <button
               onClick={exportCSV}
@@ -174,14 +192,6 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
           </table>
         </div>
       </div>
-    </div>
-  );
-}
-
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'rgb(29, 78, 216)' }}></div>
     </div>
   );
 }
