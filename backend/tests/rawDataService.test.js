@@ -67,6 +67,46 @@ test('getLongStopsData uses a projected indexed date query', async (context) => 
   assert.equal(query.take, 50);
 });
 
+test('getParsedShifts projects only the latest live shift payload', async (context) => {
+  const originalFindMany = prisma.raw_data.findMany;
+  let query;
+  context.after(() => {
+    prisma.raw_data.findMany = originalFindMany;
+  });
+
+  prisma.raw_data.findMany = async (args) => {
+    query = args;
+    return [{
+      id: 8640,
+      date: '20260326',
+      time: '235500',
+      shifts: [{
+        machine: '03',
+        serial: '3',
+        date: '2026-03-26',
+        time: '23:55:00',
+        shift: 'C',
+        efficiency: '75.5',
+        speed: 850,
+        picks: 10000,
+      }],
+    }];
+  };
+
+  const result = await getParsedShifts({
+    shift_timings: {
+      shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+      shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+      shift_c: { name: 'Shift C', start: '22:00', end: '06:00' },
+    },
+  });
+
+  assert.deepEqual(query.select, { id: true, date: true, time: true, shifts: true });
+  assert.equal(query.take, 1);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].machine, '03');
+});
+
 test('getParsedShifts can read historical rows from the scheduled summary', async (context) => {
   const originalQueryRaw = prisma.$queryRaw;
   context.after(() => {

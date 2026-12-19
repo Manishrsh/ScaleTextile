@@ -173,8 +173,11 @@ async function getParsedShifts(filters = {}) {
         }).sort({ id: -1 }).limit(200);
       }
     } else {
-      const latest = await RawData.find().limit(1);
-      docs = latest;
+      docs = await prisma.raw_data.findMany({
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { id: true, date: true, time: true, shifts: true },
+      });
     }
 
   } catch (err) {
