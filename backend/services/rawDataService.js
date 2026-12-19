@@ -63,8 +63,39 @@ function isWithinShiftWindow(value, window) {
   return current >= start || current < end;
 }
 
-async function getLatestDocument() {
-  return RawData.findOne();
+async function getLatestDocument(fields = { aircon: true, order_data: true }) {
+  return prisma.raw_data.findFirst({
+    orderBy: { id: 'desc' },
+    select: { id: true, ...fields },
+  });
+}
+
+async function getLatestShiftSnapshotDocs(filters) {
+  const start = filters.date
+    ? String(filters.date)
+    : (filters.start_date ? String(filters.start_date) : '1970-01-01');
+  const end = filters.date
+    ? String(filters.date)
+    : (filters.end_date ? String(filters.end_date) : '2099-12-31');
+  const compactStart = start.replace(/-/g, '');
+  const compactEnd = end.replace(/-/g, '');
+  const includeMissingDate = !filters.date;
+
+  return prisma.$queryRaw`
+    SELECT
+      source_id AS id,
+      snapshot_date AS date,
+      snapshot_time AS time,
+      jsonb_agg(shift_payload ORDER BY item_index) AS shifts
+    FROM public.raw_data_shift_daily_summary
+    WHERE (
+      snapshot_date BETWEEN ${start} AND ${end}
+      OR snapshot_date BETWEEN ${compactStart} AND ${compactEnd}
+      OR (${includeMissingDate} AND snapshot_date = '')
+    )
+    GROUP BY source_id, snapshot_date, snapshot_time
+    ORDER BY source_id DESC
+  `;
 }
 
 async function getParsedShifts(filters = {}) {
@@ -80,36 +111,73 @@ async function getParsedShifts(filters = {}) {
     if (filters.date) {
       const date = String(filters.date).trim();
       const compactDate = date.replace(/-/g, '');
-      // The date column is indexed. Keep this query sargable instead of
-      // loading recent JSON blobs and scanning them with JSON.stringify().
-      // Only shifts/date/time are needed here; aircon/order JSON is loaded
-      // separately only after a matching shift has been found.
-      const rowLimit = filters.latest_only ? 1 : 200;
-      docs = (await prisma.raw_data.findMany({
-        where: { date: { in: [date, compactDate] } },
-        orderBy: { id: 'desc' },
-        take: rowLimit,
-        select: { id: true, date: true, time: true, shifts: true },
-      }))
-        .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || isWithinShiftWindow(row.time, filters.shift_window))
-        .sort((a, b) => b.id - a.id)
-        .slice(0, rowLimit);
+
+      if (filters.use_shift_summary) {
+        try {
+          docs = await getLatestShiftSnapshotDocs({ ...filters, date });
+        } catch (summaryError) {
+          console.error('Failed to read raw_data shift summary; falling back to raw_data:', summaryError);
+          const rowLimit = filters.latest_only ? 1 : 200;
+          docs = (await prisma.raw_data.findMany({
+            where: { date: { in: [date, compactDate] } },
+            orderBy: { id: 'desc' },
+            take: rowLimit,
+            select: { id: true, date: true, time: true, shifts: true },
+          }))
+            .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || isWithinShiftWindow(row.time, filters.shift_window))
+            .sort((a, b) => b.id - a.id)
+            .slice(0, rowLimit);
+        }
+      } else {
+        // Keep the live raw-data path narrowly projected and use its date index.
+        // Aircon/order JSON is loaded separately only when requested.
+        const rowLimit = filters.latest_only ? 1 : 200;
+        docs = (await prisma.raw_data.findMany({
+          where: { date: { in: [date, compactDate] } },
+          orderBy: { id: 'desc' },
+          take: rowLimit,
+          select: { id: true, date: true, time: true, shifts: true },
+        }))
+          .filter((row) => !filters.shift_window?.start || !filters.shift_window?.end || isWithinShiftWindow(row.time, filters.shift_window))
+          .sort((a, b) => b.id - a.id)
+          .slice(0, rowLimit);
+      }
     } else if (filters.start_date || filters.end_date) {
       const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
       const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
       const compactStart = start.replace(/-/g, '');
       const compactEnd = end.replace(/-/g, '');
-      docs = await RawData.find({
-        $or: [
-          { date: { $gte: start, $lte: end } },
-          { date: { $gte: compactStart, $lte: compactEnd } },
-          { date: '' },
-          { date: null },
-        ],
-      }).sort({ id: -1 }).limit(200);
+
+      if (filters.use_shift_summary) {
+        try {
+          docs = await getLatestShiftSnapshotDocs(filters);
+        } catch (summaryError) {
+          console.error('Failed to read raw_data shift summary; falling back to raw_data:', summaryError);
+          docs = await RawData.find({
+            $or: [
+              { date: { $gte: start, $lte: end } },
+              { date: { $gte: compactStart, $lte: compactEnd } },
+              { date: '' },
+              { date: null },
+            ],
+          }).sort({ id: -1 }).limit(200);
+        }
+      } else {
+        docs = await RawData.find({
+          $or: [
+            { date: { $gte: start, $lte: end } },
+            { date: { $gte: compactStart, $lte: compactEnd } },
+            { date: '' },
+            { date: null },
+          ],
+        }).sort({ id: -1 }).limit(200);
+      }
     } else {
-      const latest = await RawData.find().limit(1);
-      docs = latest;
+      docs = await prisma.raw_data.findMany({
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { id: true, date: true, time: true, shifts: true },
+      });
     }
 
   } catch (err) {
@@ -743,7 +811,7 @@ function clearShiftSettingsCache(factory_id) {
 }
 
 async function getAirconData(latestDocument) {
-  const latest = latestDocument || await getLatestDocument();
+  const latest = latestDocument || await getLatestDocument({ aircon: true });
   if (!latest) return { aircon: [], avg_humidity: 60 };
 
   const airconRaw = parseJSON(latest.aircon);
@@ -763,7 +831,7 @@ async function getAirconData(latestDocument) {
 }
 
 async function getOrderData(latestDocument) {
-  const latest = latestDocument || await getLatestDocument();
+  const latest = latestDocument || await getLatestDocument({ order_data: true });
   if (!latest) return [];
 
   const ordersRaw = parseJSON(latest.order_data);
@@ -791,41 +859,75 @@ async function getLongStopsData(filters = {}) {
      */
 
     const select = { id: true, date: true, time: true, long_stops: true };
-    if (filters.date) {
-      const date = String(filters.date).trim();
-      const compactDate = date.replace(/-/g, '');
-      // raw_data.date is the authoritative, indexed snapshot date. Select
-      // only the long-stops payload; aircon/order/shifts are not needed here.
-      docs = await prisma.raw_data.findMany({
-        where: { date: { in: [date, compactDate] } },
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
-    } else if (filters.start_date || filters.end_date) {
-      const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
-      const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
-      const compactStart = start.replace(/-/g, '');
-      const compactEnd = end.replace(/-/g, '');
-      docs = await prisma.raw_data.findMany({
-        where: {
-          OR: [
-            { date: { gte: start, lte: end } },
-            { date: { gte: compactStart, lte: compactEnd } },
-            { date: '' },
-            { date: null },
-          ],
-        },
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
-    } else {
-      docs = await prisma.raw_data.findMany({
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
+    const hasDate = Boolean(filters.date);
+    const hasRange = !hasDate && Boolean(filters.start_date || filters.end_date);
+    const date = hasDate ? String(filters.date).trim() : '';
+    const compactDate = date.replace(/-/g, '');
+    const start = hasRange && filters.start_date ? String(filters.start_date) : '1970-01-01';
+    const end = hasRange && filters.end_date ? String(filters.end_date) : '2099-12-31';
+    const compactStart = start.replace(/-/g, '');
+    const compactEnd = end.replace(/-/g, '');
+
+    try {
+      docs = await prisma.$queryRaw`
+        WITH selected_sources AS (
+          SELECT id, date, time
+          FROM public.raw_data
+          WHERE (
+            (${hasDate} AND date IN (${date}, ${compactDate}))
+            OR (${hasRange} AND (
+              date BETWEEN ${start} AND ${end}
+              OR date BETWEEN ${compactStart} AND ${compactEnd}
+              OR date = ''
+              OR date IS NULL
+            ))
+            OR (NOT ${hasDate} AND NOT ${hasRange})
+          )
+          ORDER BY id DESC
+          LIMIT 50
+        )
+        SELECT
+          source.id,
+          source.date,
+          source.time,
+          COALESCE(jsonb_agg(summary.event_payload ORDER BY summary.event_index)
+            FILTER (WHERE summary.event_payload IS NOT NULL), '[]'::jsonb) AS long_stops
+        FROM selected_sources AS source
+        LEFT JOIN public.raw_data_long_stop_event_summary AS summary
+          ON summary.source_id = source.id
+        GROUP BY source.id, source.date, source.time
+        ORDER BY source.id DESC
+      `;
+    } catch (summaryError) {
+      console.error('Failed to read long-stop event summary; falling back to raw_data:', summaryError);
+      if (hasDate) {
+        docs = await prisma.raw_data.findMany({
+          where: { date: { in: [date, compactDate] } },
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      } else if (hasRange) {
+        docs = await prisma.raw_data.findMany({
+          where: {
+            OR: [
+              { date: { gte: start, lte: end } },
+              { date: { gte: compactStart, lte: compactEnd } },
+              { date: '' },
+              { date: null },
+            ],
+          },
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      } else {
+        docs = await prisma.raw_data.findMany({
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      }
     }
 
     docs = docs
