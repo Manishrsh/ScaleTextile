@@ -41,13 +41,18 @@ test('getOrderData reads only the latest order_data field and normalizes it', as
   ]);
 });
 
-test('getLongStopsData uses a projected indexed date query', async (context) => {
+test('getLongStopsData falls back to the projected raw-data query when the summary is unavailable', async (context) => {
   const originalFindMany = prisma.raw_data.findMany;
+  const originalQueryRaw = prisma.$queryRaw;
   let query;
   context.after(() => {
     prisma.raw_data.findMany = originalFindMany;
+    prisma.$queryRaw = originalQueryRaw;
   });
 
+  prisma.$queryRaw = async () => {
+    throw new Error('summary unavailable');
+  };
   prisma.raw_data.findMany = async (args) => {
     query = args;
     return [{
@@ -65,6 +70,35 @@ test('getLongStopsData uses a projected indexed date query', async (context) => 
   assert.deepEqual(query.where, { date: { in: ['2026-12-18', '20261218'] } });
   assert.deepEqual(query.select, { id: true, date: true, time: true, long_stops: true });
   assert.equal(query.take, 50);
+});
+
+test('getLongStopsData maps summarized event payloads into the existing response shape', async (context) => {
+  const originalQueryRaw = prisma.$queryRaw;
+  context.after(() => {
+    prisma.$queryRaw = originalQueryRaw;
+  });
+
+  prisma.$queryRaw = async () => [{
+    id: 12,
+    date: '20261218',
+    time: '10:00:00',
+    long_stops: [{ serial: 2, duration: 21, reason: 'Warp Break', shift: 'A', start_time: '09:00' }],
+  }];
+
+  const result = await getLongStopsData({ date: '2026-12-18', shift: 'all' });
+
+  assert.deepEqual(result, [{
+    _id: 'ls-2-0',
+    serial: 2,
+    machine: '02',
+    loom_number: 'L-02',
+    date: '2026-12-18',
+    shift: 'A',
+    start_time: '09:00',
+    end_time: '',
+    duration_minutes: 21,
+    reason: 'Warp Break',
+  }]);
 });
 
 test('getParsedShifts projects only the latest live shift payload', async (context) => {

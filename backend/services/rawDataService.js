@@ -859,41 +859,75 @@ async function getLongStopsData(filters = {}) {
      */
 
     const select = { id: true, date: true, time: true, long_stops: true };
-    if (filters.date) {
-      const date = String(filters.date).trim();
-      const compactDate = date.replace(/-/g, '');
-      // raw_data.date is the authoritative, indexed snapshot date. Select
-      // only the long-stops payload; aircon/order/shifts are not needed here.
-      docs = await prisma.raw_data.findMany({
-        where: { date: { in: [date, compactDate] } },
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
-    } else if (filters.start_date || filters.end_date) {
-      const start = filters.start_date ? String(filters.start_date) : '1970-01-01';
-      const end = filters.end_date ? String(filters.end_date) : '2099-12-31';
-      const compactStart = start.replace(/-/g, '');
-      const compactEnd = end.replace(/-/g, '');
-      docs = await prisma.raw_data.findMany({
-        where: {
-          OR: [
-            { date: { gte: start, lte: end } },
-            { date: { gte: compactStart, lte: compactEnd } },
-            { date: '' },
-            { date: null },
-          ],
-        },
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
-    } else {
-      docs = await prisma.raw_data.findMany({
-        orderBy: { id: 'desc' },
-        take: 50,
-        select,
-      });
+    const hasDate = Boolean(filters.date);
+    const hasRange = !hasDate && Boolean(filters.start_date || filters.end_date);
+    const date = hasDate ? String(filters.date).trim() : '';
+    const compactDate = date.replace(/-/g, '');
+    const start = hasRange && filters.start_date ? String(filters.start_date) : '1970-01-01';
+    const end = hasRange && filters.end_date ? String(filters.end_date) : '2099-12-31';
+    const compactStart = start.replace(/-/g, '');
+    const compactEnd = end.replace(/-/g, '');
+
+    try {
+      docs = await prisma.$queryRaw`
+        WITH selected_sources AS (
+          SELECT id, date, time
+          FROM public.raw_data
+          WHERE (
+            (${hasDate} AND date IN (${date}, ${compactDate}))
+            OR (${hasRange} AND (
+              date BETWEEN ${start} AND ${end}
+              OR date BETWEEN ${compactStart} AND ${compactEnd}
+              OR date = ''
+              OR date IS NULL
+            ))
+            OR (NOT ${hasDate} AND NOT ${hasRange})
+          )
+          ORDER BY id DESC
+          LIMIT 50
+        )
+        SELECT
+          source.id,
+          source.date,
+          source.time,
+          COALESCE(jsonb_agg(summary.event_payload ORDER BY summary.event_index)
+            FILTER (WHERE summary.event_payload IS NOT NULL), '[]'::jsonb) AS long_stops
+        FROM selected_sources AS source
+        LEFT JOIN public.raw_data_long_stop_event_summary AS summary
+          ON summary.source_id = source.id
+        GROUP BY source.id, source.date, source.time
+        ORDER BY source.id DESC
+      `;
+    } catch (summaryError) {
+      console.error('Failed to read long-stop event summary; falling back to raw_data:', summaryError);
+      if (hasDate) {
+        docs = await prisma.raw_data.findMany({
+          where: { date: { in: [date, compactDate] } },
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      } else if (hasRange) {
+        docs = await prisma.raw_data.findMany({
+          where: {
+            OR: [
+              { date: { gte: start, lte: end } },
+              { date: { gte: compactStart, lte: compactEnd } },
+              { date: '' },
+              { date: null },
+            ],
+          },
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      } else {
+        docs = await prisma.raw_data.findMany({
+          orderBy: { id: 'desc' },
+          take: 50,
+          select,
+        });
+      }
     }
 
     docs = docs
