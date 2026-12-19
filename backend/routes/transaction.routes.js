@@ -6,6 +6,8 @@ const Attendance = require('../models/Attendance.model');
 const PunchLog = require('../models/PunchLog.model');
 const Loom = require('../models/Loom.model');
 const LoomLog = require('../models/LoomLog.model');
+const { prisma } = require('../db');
+const { Prisma } = require('@prisma/client');
 
 router.use(authenticateUser);
 
@@ -129,27 +131,71 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
 
     const loomIds = looms.map(l => l._id);
 
-    // Get efficiency logs for these looms in the date range
-    const logs = await LoomLog.find({
-      loom_id: { $in: loomIds },
-      factory_id: factoryId,
-      timestamp: {
-        $gte: start,
-        $lt: new Date(end.getTime() + 24 * 60 * 60 * 1000)
-      },
-      efficiency: { $ne: null }
-    }).select('timestamp efficiency');
+    let dailyValues;
+    try {
+      dailyValues = await prisma.$queryRaw`
+        WITH summary_rows AS (
+          SELECT summary.summary_date, summary.efficiency_sum, summary.sample_count
+          FROM public.loom_daily_efficiency_summary AS summary
+          WHERE summary.factory_id = ${Number(factoryId)}
+            AND summary.loom_id IN (${Prisma.join(loomIds)})
+            AND summary.summary_date BETWEEN ${String(startDate)}::date AND ${String(endDate)}::date
+            AND NOT EXISTS (
+              SELECT 1
+              FROM public.loom_daily_efficiency_refresh_queue AS queued
+              WHERE queued.factory_id = summary.factory_id
+                AND queued.summary_date = summary.summary_date
+            )
+        ), queued_rows AS (
+          SELECT
+            queued.summary_date,
+            SUM(log.efficiency) AS efficiency_sum,
+            COUNT(*)::integer AS sample_count
+          FROM public.loom_daily_efficiency_refresh_queue AS queued
+          JOIN public.loom_logs AS log
+            ON log.factory_id = queued.factory_id
+            AND log."timestamp" >= (queued.summary_date::timestamp AT TIME ZONE 'UTC')
+            AND log."timestamp" < ((queued.summary_date + 1)::timestamp AT TIME ZONE 'UTC')
+            AND log.loom_id IN (${Prisma.join(loomIds)})
+            AND log.efficiency > 0
+          WHERE queued.factory_id = ${Number(factoryId)}
+            AND queued.summary_date BETWEEN ${String(startDate)}::date AND ${String(endDate)}::date
+          GROUP BY queued.summary_date
+        ), combined_rows AS (
+          SELECT * FROM summary_rows
+          UNION ALL
+          SELECT * FROM queued_rows
+        )
+        SELECT
+          summary_date::text AS date,
+          (SUM(efficiency_sum) / NULLIF(SUM(sample_count), 0))::float8 AS efficiency
+        FROM combined_rows
+        GROUP BY summary_date
+        ORDER BY summary_date
+      `;
+    } catch (summaryError) {
+      console.error('Failed to read loom daily efficiency summary; falling back to loom logs:', summaryError);
+      const logs = await LoomLog.find({
+        loom_id: { $in: loomIds },
+        factory_id: factoryId,
+        timestamp: {
+          $gte: start,
+          $lt: new Date(end.getTime() + 24 * 60 * 60 * 1000)
+        },
+        efficiency: { $ne: null }
+      }).select('timestamp efficiency');
+      dailyValues = logs
+        .filter((log) => Number(log.efficiency) > 0)
+        .map((log) => ({
+          date: log.timestamp.toISOString().split('T')[0],
+          efficiency: Number(log.efficiency),
+        }));
+    }
 
-    // Group efficiency by date and calculate daily average
     const efficiencyByDate = {};
-    logs.forEach(log => {
-      const date = log.timestamp.toISOString().split('T')[0];
-      if (!efficiencyByDate[date]) {
-        efficiencyByDate[date] = [];
-      }
-      if (log.efficiency > 0) {
-        efficiencyByDate[date].push(log.efficiency);
-      }
+    dailyValues.forEach(({ date, efficiency }) => {
+      if (!efficiencyByDate[date]) efficiencyByDate[date] = [];
+      if (Number(efficiency) > 0) efficiencyByDate[date].push(Number(efficiency));
     });
 
     // Calculate daily averages
