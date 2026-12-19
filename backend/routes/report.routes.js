@@ -12,7 +12,7 @@ router.use(authenticateUser);
 router.get('/production', async (req, res) => {
   try {
     const { date, start_date, end_date } = req.query;
-    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date });
+    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date, use_shift_summary: true });
 
     const grouped = {};
     allShifts.forEach(s => {
@@ -74,7 +74,7 @@ router.get('/production', async (req, res) => {
 router.get('/shift-production', async (req, res) => {
   try {
     const { date, start_date, end_date, shift } = req.query;
-    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date, shift });
+    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date, shift, use_shift_summary: true });
 
     const shiftsMap = { A: null, B: null, C: null };
 
@@ -110,7 +110,7 @@ router.get('/shift-production', async (req, res) => {
 router.get('/machine', async (req, res) => {
   try {
     const { date, shift } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift });
+    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
 
     let dbLooms = [];
@@ -154,7 +154,7 @@ router.get('/machine', async (req, res) => {
 router.get('/weaver', async (req, res) => {
   try {
     const { date, shift } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift });
+    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
 
     let dbLooms = [];
@@ -225,7 +225,7 @@ router.get('/employee', async (req, res) => {
 router.get('/power', async (req, res) => {
   try {
     const { date } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date });
+    const currentLooms = await rawDataService.getParsedShifts({ date, use_shift_summary: true });
     const totalPicks = currentLooms.reduce((sum, l) => sum + l.picks, 0);
 
     const powerReport = [

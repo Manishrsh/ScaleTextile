@@ -1,17 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const RawData = require('../models/RawData.model');
 const { prisma } = require('../db');
-const { getOrderData, getLongStopsData } = require('../services/rawDataService');
+const { getOrderData, getLongStopsData, getParsedShifts } = require('../services/rawDataService');
 
-test('getOrderData reads and normalizes the persisted order_data field', async (context) => {
-  const originalFindOne = RawData.findOne;
+test('getOrderData reads only the latest order_data field and normalizes it', async (context) => {
+  const originalFindFirst = prisma.raw_data.findFirst;
   context.after(() => {
-    RawData.findOne = originalFindOne;
+    prisma.raw_data.findFirst = originalFindFirst;
   });
 
-  RawData.findOne = async () => ({
-    order_data: [
+  prisma.raw_data.findFirst = async (args) => {
+    assert.deepEqual(args.select, { id: true, order_data: true });
+    return {
+      order_data: [
       {
         machine: '07',
         serial: '7',
@@ -21,8 +22,9 @@ test('getOrderData reads and normalizes the persisted order_data field', async (
         setorderlength: '1200',
         actualorderlength: '480',
       },
-    ],
-  });
+      ],
+    };
+  };
 
   assert.deepEqual(await getOrderData(), [
     {
@@ -63,4 +65,55 @@ test('getLongStopsData uses a projected indexed date query', async (context) => 
   assert.deepEqual(query.where, { date: { in: ['2026-12-18', '20261218'] } });
   assert.deepEqual(query.select, { id: true, date: true, time: true, long_stops: true });
   assert.equal(query.take, 50);
+});
+
+test('getParsedShifts can read historical rows from the scheduled summary', async (context) => {
+  const originalQueryRaw = prisma.$queryRaw;
+  context.after(() => {
+    prisma.$queryRaw = originalQueryRaw;
+  });
+
+  prisma.$queryRaw = async () => [{
+    id: 8640,
+    date: '20260326',
+    time: '235500',
+    shifts: [{
+      machine: '03',
+      serial: '3',
+      date: '2026-03-26',
+      time: '23:55:00',
+      shift: 'C',
+      efficiency: '75.5',
+      speed: 850,
+      runningtime: 3600,
+      stopstime: 1200,
+      picks: 10000,
+      _length: '12.3',
+      warp: 2,
+      filling: 3,
+      other: 1,
+      stops: 6,
+      article: 'Cotton%20Poplin',
+      nr: 'Current',
+    }],
+  }];
+
+  const result = await getParsedShifts({
+    start_date: '2026-03-26',
+    end_date: '2026-03-26',
+    use_shift_summary: true,
+    deduplicate: false,
+    shift_timings: {
+      shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+      shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+      shift_c: { name: 'Shift C', start: '22:00', end: '06:00' },
+    },
+  });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].machine, '03');
+  assert.equal(result[0].shift, 'C');
+  assert.equal(result[0].picks, 10000);
+  assert.equal(result[0].meters, 12.3);
+  assert.equal(result[0].article, 'Cotton Poplin');
 });

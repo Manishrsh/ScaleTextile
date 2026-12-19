@@ -141,6 +141,7 @@ router.get('/production', async (req, res) => {
       // when a user switches between shifts.
       shift: 'all',
       deduplicate: false,
+      use_shift_summary: true,
     });
     const snapshotRows = mergeSnapshotRows(rawRows);
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
@@ -407,7 +408,7 @@ router.get('/weavers', async (req, res) => {
   try {
     const { date, shift } = req.query;
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift });
+    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
 
     let weavers = [];
     if (factoryId) {
