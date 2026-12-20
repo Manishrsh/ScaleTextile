@@ -1078,12 +1078,13 @@ function LoomMonitoring({ data }) {
     fetchLoomGroups();
   }, []);
 
-  // Auto refresh every 5 minutes
+  // Live loom monitoring refreshes the current-state read model frequently.
+  // Historical report endpoints remain on their scheduled summary cadence.
   React.useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
       fetchLoomsData(appliedFilters);
-    }, 5 * 60 * 1000);
+    }, 30 * 1000);
     return () => clearInterval(interval);
   }, [autoRefresh, appliedFilters, fetchLoomsData]);
 

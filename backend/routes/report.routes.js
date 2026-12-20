@@ -5,14 +5,49 @@ const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const Loom = require('../models/Loom.model');
 const rawDataService = require('../services/rawDataService');
+const operationalReadModelService = require('../services/operationalReadModelService');
+const { getDateRange, getReportRows, normalizeShift } = require('../services/weaverEfficiencyService');
+const { getFactoryId: getScopedFactoryId, getWeaverReports, getWeaverAssignmentHistoryReport } = require('../services/weaverAssignmentService');
 
 router.use(authenticateUser);
+
+const loomKey = (value) => {
+  const raw = String(value || '').trim().toUpperCase();
+  const digits = raw.replace(/\D/g, '');
+  return digits ? digits.padStart(2, '0') : raw;
+};
+
+const reportRowKey = (date, shift, loomNumber) => `${date}|${shift}|${loomKey(loomNumber)}`;
+
+const getOperationalRows = async ({ date, start_date, end_date, shift, machine, factory_id } = {}) => {
+  try {
+    if (!date && !start_date && !end_date) return await operationalReadModelService.getLiveLooms(factory_id);
+    return await operationalReadModelService.getPerformanceRows({
+      date,
+      startDate: start_date,
+      endDate: end_date,
+      shift,
+      machine,
+    });
+  } catch (error) {
+    if (!date && !start_date && !end_date) return [];
+    return rawDataService.getParsedShifts({
+      date,
+      start_date,
+      end_date,
+      shift,
+      machine,
+      use_shift_summary: true,
+    });
+  }
+};
 
 // Production report
 router.get('/production', async (req, res) => {
   try {
     const { date, start_date, end_date } = req.query;
-    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date, use_shift_summary: true });
+    const factoryId = getScopedFactoryId(req.user);
+    const allShifts = await getOperationalRows({ date, start_date, end_date, factory_id: factoryId });
 
     const grouped = {};
     allShifts.forEach(s => {
@@ -74,7 +109,8 @@ router.get('/production', async (req, res) => {
 router.get('/shift-production', async (req, res) => {
   try {
     const { date, start_date, end_date, shift } = req.query;
-    const allShifts = await rawDataService.getParsedShifts({ date, start_date, end_date, shift, use_shift_summary: true });
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const allShifts = await getOperationalRows({ date, start_date, end_date, shift, factory_id: factoryId });
 
     const shiftsMap = { A: null, B: null, C: null };
 
@@ -110,8 +146,8 @@ router.get('/shift-production', async (req, res) => {
 router.get('/machine', async (req, res) => {
   try {
     const { date, shift } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const currentLooms = await getOperationalRows({ date, shift, factory_id: factoryId });
 
     let dbLooms = [];
     if (factoryId) {
@@ -153,32 +189,32 @@ router.get('/machine', async (req, res) => {
 // Weaver efficiency report
 router.get('/weaver', async (req, res) => {
   try {
-    const { date, shift } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const factoryId = getScopedFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to generate report' });
 
-    let dbLooms = [];
-    if (factoryId) {
-      dbLooms = await Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id');
+    const { date, start_date, end_date, shift = 'all' } = req.query;
+    if (!start_date || !end_date || start_date === end_date || date) {
+      const assignmentReport = await getWeaverReports(factoryId, { date, shiftCode: shift });
+      const weaverReport = assignmentReport.rows.map((row) => ({
+        name: row.weaver?.name || 'Unknown Weaver',
+        weaver_name: row.weaver?.name || 'Unknown Weaver',
+        employee_id: row.weaver?.employee_id || null,
+        loom_group: row.group?.name || null,
+        assigned_looms: row.group?.looms || [],
+        total_assigned_loom_count: row.total_loom_count || 0,
+        current_running_loom_count: row.running_loom_count || 0,
+        current_stopped_loom_count: row.stopped_loom_count || 0,
+        unavailable_live_loom_count: row.unavailable_loom_count || 0,
+        stale_live_loom_count: row.stale_loom_count || 0,
+        date: row.date,
+        shift: row.shift,
+        allocation_note: row.allocation_note,
+      }));
+      return res.json({ weaver_report: weaverReport, source: assignmentReport.source, live_status: true });
     }
-
-    const weaverReport = currentLooms.map((l, idx) => {
-      const dbMatch = dbLooms.find(dbl => dbl.loom_number === l.loom_number || dbl.loom_number === `L-${l.machine}`);
-      return {
-        name: dbMatch?.assigned_weaver_id?.name || `Weaver ${(idx % 5) + 1}`,
-        weaver_name: dbMatch?.assigned_weaver_id?.name || `Weaver ${(idx % 5) + 1}`,
-        employee_id: dbMatch?.assigned_weaver_id?.employee_id || `EMP-00${(idx % 5) + 1}`,
-        loom_number: l.loom_number,
-        shift: l.shift,
-        efficiency: l.efficiency,
-        total_picks: l.picks,
-        total_meters: Math.round(l.meters * 10) / 10,
-        stops: l.stops,
-        run_hours: Math.round((l.runningtime / 3600) * 10) / 10
-      };
-    });
-
-    res.json({ weaver_report: weaverReport });
+    const range = getDateRange({ date, startDate: start_date, endDate: end_date });
+    const assignmentReport = await getWeaverAssignmentHistoryReport(factoryId, { startDate: range.start, endDate: range.end, shiftCode: shift });
+    res.json({ weaver_report: assignmentReport.rows, source: assignmentReport.source, live_status: true });
   } catch (error) {
     console.error('Weaver report error:', error);
     res.status(500).json({ error: 'Failed to generate weaver report' });
@@ -225,7 +261,8 @@ router.get('/employee', async (req, res) => {
 router.get('/power', async (req, res) => {
   try {
     const { date } = req.query;
-    const currentLooms = await rawDataService.getParsedShifts({ date, use_shift_summary: true });
+    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const currentLooms = await getOperationalRows({ date, factory_id: factoryId });
     const totalPicks = currentLooms.reduce((sum, l) => sum + l.picks, 0);
 
     const powerReport = [

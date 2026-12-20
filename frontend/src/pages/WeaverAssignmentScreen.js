@@ -1,233 +1,89 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
+const assignmentApi = `${API_URL}/api/transactions/weaver-assignments`;
 
 function WeaverAssignmentScreen() {
-  const [filters, setFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
-    shift: 'A'
-  });
-  const [appliedFilters, setAppliedFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
-    shift: 'A'
-  });
-  const [looms, setLooms] = useState([]);
-  const [employees, setEmployees] = useState([]);
+  const today = new Date().toISOString().split('T')[0];
+  const [filters, setFilters] = useState({ date: today, shift: 'A' });
+  const [appliedFilters, setAppliedFilters] = useState({ date: today, shift: 'A' });
+  const [shifts, setShifts] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [weavers, setWeavers] = useState([]);
   const [assignments, setAssignments] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [openGroupId, setOpenGroupId] = useState(null);
 
-  const fetchData = useCallback(async (activeFilters = appliedFilters) => {
+  const fetchData = useCallback(async (activeFilters) => {
     try {
       setLoading(true);
-      const [loomsRes, employeesRes] = await Promise.all([
-        axios.get(`${API_URL}/api/looms`, { params: activeFilters, withCredentials: true }),
-        axios.get(`${API_URL}/api/transactions/employees`, { withCredentials: true })
+      const [shiftResponse, groupResponse, weaverResponse] = await Promise.all([
+        axios.get(`${assignmentApi}/shifts`, { withCredentials: true }),
+        axios.get(`${assignmentApi}/groups`, { withCredentials: true }),
+        axios.get(`${assignmentApi}/weavers`, { withCredentials: true }),
       ]);
-      setLooms(loomsRes.data.looms || []);
-      setEmployees(employeesRes.data.employees || []);
-      
-      // Initialize assignments from current loom assignments
-      const currentAssignments = {};
-      (loomsRes.data.looms || []).forEach(loom => {
-        if (loom.assigned_weaver_id?._id) {
-          currentAssignments[loom._id] = loom.assigned_weaver_id._id;
-        }
+      const availableShifts = shiftResponse.data.shifts || [];
+      const selectedShift = availableShifts.find((item) => item.shift_code === activeFilters.shift) || availableShifts[0];
+      const assignmentResponse = selectedShift ? await axios.get(`${assignmentApi}/assignments`, {
+        params: { date: activeFilters.date, shift_id: selectedShift.id, limit: 500 }, withCredentials: true,
+      }) : { data: { assignments: [] } };
+      const current = {};
+      (assignmentResponse.data.assignments || []).forEach((assignment) => {
+        const groupId = String(assignment.loom_group_id);
+        if (!current[groupId]) current[groupId] = [];
+        if (assignment.weaver_id && !current[groupId].includes(String(assignment.weaver_id))) current[groupId].push(String(assignment.weaver_id));
       });
-      setAssignments(currentAssignments);
+      setShifts(availableShifts); setGroups(groupResponse.data.groups || []); setWeavers(weaverResponse.data.weavers || []); setAssignments(current);
     } catch (error) {
-      console.error('Failed to fetch data:', error);
-      setMessage('❌ Failed to load data: ' + (error.response?.data?.error || error.message));
-    } finally {
-      setLoading(false);
-    }
-  }, [appliedFilters]);
+      console.error('Failed to fetch Weaver assignments:', error);
+      setMessage(`Failed to load assignments: ${error.response?.data?.error || error.message}`);
+    } finally { setLoading(false); }
+  }, []);
 
-  useEffect(() => {
-    fetchData(appliedFilters);
-  }, [fetchData, appliedFilters]);
+  useEffect(() => { fetchData(appliedFilters); }, [fetchData, appliedFilters]);
 
-  const handleApply = () => {
-    setAppliedFilters({ ...filters });
-  };
-
-  const handleAssignment = (loomId, employeeId) => {
-    // Check for duplicate assignment
-    const isDuplicate = Object.values(assignments)
-      .filter((id, idx) => id === employeeId && Object.keys(assignments)[idx] !== loomId)
-      .length > 0;
-    
-    if (isDuplicate && employeeId) {
-      alert(`⚠️ Warning: This weaver is already assigned to another machine in this shift!`);
-    }
-    setAssignments({...assignments, [loomId]: employeeId});
+  const toggleWeaver = (groupId, weaverId) => {
+    const key = String(groupId); const existing = assignments[key] || [];
+    setAssignments({ ...assignments, [key]: existing.includes(String(weaverId)) ? existing.filter((id) => id !== String(weaverId)) : [...existing, String(weaverId)] });
   };
 
   const handleSave = async () => {
     try {
-      setSaving(true);
-      setMessage('');
-      
-      // Build assignments array excluding empty assignments
-      const assignmentsToSave = Object.entries(assignments)
-        .filter(([_, employeeId]) => employeeId)
-        .map(([loomId, employeeId]) => ({ loom_id: loomId, weaver_id: employeeId }));
-
-      if (assignmentsToSave.length === 0) {
-        setMessage('⚠️ No weaver assignments to save');
-        setSaving(false);
-        return;
-      }
-
-      // Save all assignments in parallel
-      const savePromises = assignmentsToSave.map(assignment =>
-        axios.post(`${API_URL}/api/transactions/weaver-loom-mapping`, assignment, { 
-          withCredentials: true 
-        })
-      );
-
-      const results = await Promise.all(savePromises);
-      
-      setMessage(`✅ Successfully saved ${results.length} weaver assignment(s)`);
-      
-      // Refresh data after successful save
-      setTimeout(() => {
-        fetchData();
-        setMessage('');
-      }, 1500);
+      setSaving(true); setMessage('');
+      const selectedShift = shifts.find((item) => item.shift_code === appliedFilters.shift) || shifts[0];
+      const requests = groups.filter((group) => (assignments[String(group.id)] || []).length).map((group) => axios.post(`${assignmentApi}/assignments`, {
+        loom_group_id: group.id,
+        weaver_ids: assignments[String(group.id)],
+        shift_id: selectedShift.id,
+        assignment_date: appliedFilters.date,
+        assigned_at: new Date().toISOString(),
+        is_active: true,
+        ended_at: null,
+      }, { withCredentials: true }));
+      if (!requests.length) { setMessage('Select at least one Weaver for a Loom Group.'); return; }
+      await Promise.all(requests); setMessage('Assignments saved. Existing assignment history was preserved.'); await fetchData(appliedFilters);
     } catch (error) {
-      console.error('Failed to save assignments:', error);
-      setMessage('❌ Failed to save assignments: ' + (error.response?.data?.error || error.message));
-    } finally {
-      setSaving(false);
-    }
+      console.error('Failed to save Weaver assignments:', error); setMessage(`Failed to save assignments: ${error.response?.data?.error || error.message}`);
+    } finally { setSaving(false); }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Status Message */}
-      {message && (
-        <div className={`p-4 rounded-lg ${message.includes('✅') ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
-          {message}
-        </div>
-      )}
-
-      {/* Filters */}
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
-            <input
-              type="date"
-              value={filters.date}
-              onChange={(e) => setFilters({...filters, date: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-              disabled={saving}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Shift</label>
-            <select
-              value={filters.shift}
-              onChange={(e) => setFilters({...filters, shift: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-              disabled={saving}
-            >
-              <option value="A">Shift A</option>
-              <option value="B">Shift B</option>
-              <option value="C">Shift C</option>
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={handleApply}
-            disabled={loading || saving}
-            className="w-full px-4 py-2 text-white font-medium rounded-md text-sm shadow-sm transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            style={{ backgroundColor: 'rgb(29, 78, 216)' }}
-          >
-            {loading ? 'Loading...' : 'Apply Filter'}
-          </button>
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-        {loading ? (
-          <LoadingScreen label="Loading assignments..." />
-        ) : (
-          <table className="w-full">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Machine</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Current Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Current Weaver</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assign Weaver</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {looms.length === 0 ? (
-                <tr>
-                  <td colSpan="4" className="px-4 py-8 text-center text-gray-500">No looms available</td>
-                </tr>
-              ) : (
-                looms.map((loom) => (
-                  <tr key={loom._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono font-bold">{loom.loom_number}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${
-                        loom.status === 'running' ? 'bg-green-100 text-green-800' : 
-                        loom.status === 'stopped' ? 'bg-yellow-100 text-yellow-800' :
-                        'bg-gray-100 text-gray-800'
-                      }`}>{loom.status.toUpperCase()}</span>
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {loom.assigned_weaver_id?.name ? (
-                        <span className="text-gray-700">{loom.assigned_weaver_id.name} ({loom.assigned_weaver_id.employee_id})</span>
-                      ) : (
-                        <span className="text-gray-400">Unassigned</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={assignments[loom._id] || ''}
-                        onChange={(e) => handleAssignment(loom._id, e.target.value)}
-                        className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        disabled={saving}
-                      >
-                        <option value="">Unassigned</option>
-                        {employees.filter(e => e.type === 'weaver').map(emp => (
-                          <option key={emp._id} value={emp._id}>{emp.name} ({emp.employee_id})</option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="flex justify-between items-center">
-        <p className="text-sm text-gray-500">
-          {Object.values(assignments).filter(Boolean).length} weaver assignment(s) pending
-        </p>
-        <button
-          onClick={handleSave}
-          disabled={saving || Object.values(assignments).filter(Boolean).length === 0}
-          className="px-6 py-2 text-white rounded-md font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          style={{ 
-            backgroundColor: saving || Object.values(assignments).filter(Boolean).length === 0 ? '#ccc' : 'rgb(29, 78, 216)' 
-          }}
-        >
-          {saving ? 'Saving...' : 'Save Assignments'}
-        </button>
-      </div>
-    </div>
-  );
+  return <div className="space-y-6">
+    {message && <div className={`p-4 rounded-lg ${message.startsWith('Failed') ? 'bg-red-50 text-red-800' : 'bg-green-50 text-green-800'}`}>{message}</div>}
+    <div className="bg-white rounded-lg border border-slate-200 p-4"><div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+      <label className="block text-xs font-medium text-gray-500">Date<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })} className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-md text-sm" disabled={saving} /></label>
+      <label className="block text-xs font-medium text-gray-500">Shift<select value={filters.shift} onChange={(event) => setFilters({ ...filters, shift: event.target.value })} className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-md text-sm" disabled={saving}>{shifts.map((shift) => <option key={shift.id} value={shift.shift_code}>{shift.shift_name} ({shift.shift_code})</option>)}{!shifts.length && <option value="A">Shift A</option>}</select></label>
+      <button type="button" onClick={() => setAppliedFilters({ ...filters })} disabled={loading || saving} className="w-full px-4 py-2 text-white font-medium rounded-md text-sm disabled:opacity-60" style={{ backgroundColor: 'rgb(29, 78, 216)' }}>Apply Filter</button>
+    </div></div>
+    <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">Assignments are made at Loom Group level. If multiple Weavers are assigned to one group, the group’s Loom status is shown for both; individual Loom production is not attributed to either Weaver.</div>
+    {loading ? <LoadingScreen label="Loading assignments..." /> : <div className="bg-white rounded-lg border border-slate-200 overflow-visible"><table className="w-full"><thead className="bg-slate-50"><tr><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Loom Group</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assigned Looms</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Weavers</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assign Weavers</th></tr></thead><tbody className="divide-y divide-slate-200">
+      {!groups.length ? <tr><td colSpan="4" className="px-4 py-8 text-center text-gray-500">No Loom Groups found</td></tr> : groups.map((group) => { const selected = assignments[String(group.id)] || []; const isOpen = openGroupId === group.id; return <tr key={group.id} className="align-top hover:bg-slate-50"><td className="px-4 py-4 font-semibold">{group.name}</td><td className="px-4 py-4 text-sm text-gray-600">{(group.looms || []).length} Loom(s)</td><td className="px-4 py-4 text-sm text-gray-600">{selected.length ? selected.map((id) => weavers.find((item) => String(item.id) === id)?.name || id).join(', ') : 'Unassigned'}</td><td className="px-4 py-4"><div className="relative w-64"><button type="button" onClick={() => setOpenGroupId(isOpen ? null : group.id)} disabled={saving} className="flex w-full items-center justify-between rounded-md border border-gray-300 bg-white px-3 py-2 text-left text-sm text-gray-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"><span>{selected.length ? `${selected.length} Weaver${selected.length === 1 ? '' : 's'} selected` : 'Assign Weavers'}</span><span className="ml-2 text-gray-400" aria-hidden="true">{isOpen ? '▴' : '▾'}</span></button>{isOpen && <div className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg">{weavers.length ? weavers.map((weaver) => <label key={weaver.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-blue-50"><input type="checkbox" checked={selected.includes(String(weaver.id))} onChange={() => toggleWeaver(group.id, weaver.id)} disabled={saving} className="h-4 w-4 rounded border-gray-300 text-blue-600" /><span>{weaver.name} ({weaver.employee_id})</span></label>) : <p className="px-3 py-2 text-sm text-gray-500">No weavers available</p>}</div>}</div></td></tr>; })}
+    </tbody></table></div>}
+    <div className="flex justify-end"><button onClick={handleSave} disabled={saving || loading} className="px-6 py-2 text-white rounded-md font-medium disabled:opacity-50" style={{ backgroundColor: 'rgb(29, 78, 216)' }}>{saving ? 'Saving...' : 'Save Group Assignments'}</button></div>
+  </div>;
 }
 
 export default WeaverAssignmentScreen;

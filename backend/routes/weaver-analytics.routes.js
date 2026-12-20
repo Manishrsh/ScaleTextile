@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const Loom = require('../models/Loom.model');
-const LoomLog = require('../models/LoomLog.model');
 const { authenticateUser } = require('../middleware/auth.middleware');
+const { getAssignments, getGroups, getLiveMonitoring, getShifts } = require('../services/weaverAssignmentService');
 
 router.use(authenticateUser);
 
@@ -14,87 +13,32 @@ router.get('/weaver-performance', async (req, res) => {
     const { date, shift, weaverId: requestedWeaverId } = req.query;
     const factoryId = getFactoryId(req.user);
     const weaverId = Number(requestedWeaverId);
-    const shiftStart = new Date(date);
-    if (!date || !['A', 'B', 'C'].includes(shift) || !Number.isInteger(weaverId) || weaverId < 1 || Number.isNaN(shiftStart.getTime())) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !['A', 'B', 'C'].includes(shift) || !Number.isInteger(weaverId) || weaverId < 1) {
       return res.status(400).json({ error: 'Valid date, shift, and weaverId are required' });
     }
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view analytics' });
 
-    let startHour = 6;
-    if (shift === 'B') startHour = 14;
-    if (shift === 'C') startHour = 22;
-
-    shiftStart.setHours(startHour, 0, 0, 0);
-    
-    const shiftEnd = new Date(shiftStart);
-    shiftEnd.setHours(shiftStart.getHours() + 8);
-
-    // 2. Find Looms currently assigned to this Weaver
-    const looms = await Loom.find({ factory_id: factoryId, assigned_weaver_id: weaverId }).select('_id');
-    const loomIds = looms.map(l => l._id);
-
-    if (loomIds.length === 0) {
-      // Return empty intervals if no looms assigned
-      return res.json({ data: generateEmptyIntervals(shiftStart) });
-    }
-
-    // 3. Aggregate LoomLogs
-    const aggregation = [
-      {
-        $match: {
-          factory_id: factoryId,
-          loom_id: { $in: loomIds },
-          timestamp: { $gte: shiftStart, $lt: shiftEnd }
-        }
-      },
-      {
-        $addFields: {
-          // Calculate hours elapsed since shift start
-          hoursSinceStart: {
-            $floor: {
-              $divide: [{ $subtract: ["$timestamp", shiftStart] }, 1000 * 60 * 60]
-            }
-          }
-        }
-      },
-      {
-        $addFields: {
-          // Bucket into 2-hour intervals (0, 1, 2, 3)
-          intervalIndex: { $floor: { $divide: ["$hoursSinceStart", 2] } }
-        }
-      },
-      {
-        $group: {
-          _id: "$intervalIndex",
-          avgEfficiency: { $avg: "$efficiency" },
-          totalProduction: { $sum: "$picks" }, // Summing picks produced in each log interval
-          totalStops: { 
-            $sum: { 
-              $cond: [{ $eq: ["$status", "stopped"] }, 1, 0] 
-            } 
-          }
-        }
-      },
-      { $sort: { _id: 1 } }
-    ];
-
-    const results = await LoomLog.aggregate(aggregation);
-
-    // 4. Format Response (Merge with time slots)
-    const responseData = generateEmptyIntervals(shiftStart).map((interval, index) => {
-      const match = results.find(r => r._id === index);
-      if (match) {
-        return {
-          ...interval,
-          efficiency: Math.round(match.avgEfficiency || 0),
-          production: match.totalProduction || 0,
-          stops: match.totalStops || 0
-        };
-      }
-      return interval;
+    const shifts = await getShifts(factoryId);
+    const shiftId = shifts.find((item) => item.shift_code === shift)?.id;
+    if (!shiftId) return res.status(404).json({ error: 'Shift not found in this factory' });
+    const assignments = await getAssignments({ factoryId, date, shiftId, weaverId, includeInactive: false, limit: 500 });
+    const live = await getLiveMonitoring(factoryId);
+    const rows = assignments.map((assignment) => {
+      const groupRows = live.filter((loom) => loom.loom_group?.id === assignment.loom_group_id);
+      const efficiencyRows = groupRows.filter((loom) => loom.efficiency > 0);
+      return {
+        interval: 'Current group snapshot',
+        efficiency: efficiencyRows.length ? Math.round(efficiencyRows.reduce((sum, loom) => sum + loom.efficiency, 0) / efficiencyRows.length) : 0,
+        production: groupRows.reduce((sum, loom) => sum + loom.picks, 0),
+        stops: groupRows.reduce((sum, loom) => sum + loom.stops, 0),
+        weaver_id: assignment.weaver_id,
+        weaver_name: assignment.weaver?.name || null,
+        group_id: assignment.loom_group_id,
+        group_name: assignment.loom_group?.name || null,
+        allocation_note: 'Group-level snapshot only. No individual Loom allocation or Weaver production attribution is assumed.',
+      };
     });
-
-    res.json({ data: responseData });
+    res.json({ data: rows, source: 'tbl_loom_group_weaver_assignment + raw_data_loom_current' });
 
   } catch (error) {
     console.error('Weaver analytics error:', error);
@@ -102,19 +46,17 @@ router.get('/weaver-performance', async (req, res) => {
   }
 });
 
-function generateEmptyIntervals(shiftStart) {
+function generateEmptyIntervals(shiftWindow) {
   const intervals = [];
   for (let i = 0; i < 4; i++) {
-    const start = new Date(shiftStart);
-    start.setHours(shiftStart.getHours() + (i * 2));
-    const end = new Date(start);
-    end.setHours(start.getHours() + 2);
+    const start = new Date(shiftWindow.start.getTime() + i * 2 * 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+    const startStr = start.toISOString().slice(11, 16);
+    const endStr = end.toISOString().slice(11, 16);
 
-    const startStr = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    const endStr = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    
     intervals.push({
-      interval: `${startStr}-${endStr}`,
+      label: `${startStr}-${endStr}`,
+      start,
       efficiency: 0,
       production: 0,
       stops: 0

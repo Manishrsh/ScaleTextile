@@ -4,6 +4,8 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
 const Employee = require('../models/Employee.model');
 const rawDataService = require('../services/rawDataService');
+const operationalReadModelService = require('../services/operationalReadModelService');
+const { getOverviewRows } = require('../services/weaverEfficiencyService');
 
 router.use(authenticateUser);
 
@@ -37,6 +39,30 @@ const getMachineGroup = (loom, serial) => {
   if (machineNumber <= 10) return 'Group 2';
   if (machineNumber <= 15) return 'Group 3';
   return 'Group 4';
+};
+
+const getOperationalRows = async ({ date, start_date, end_date, shift, machine, factory_id } = {}) => {
+  const liveRequest = !date && !start_date && !end_date;
+  try {
+    if (liveRequest) return await operationalReadModelService.getLiveLooms(factory_id);
+    return await operationalReadModelService.getPerformanceRows({
+      date,
+      startDate: start_date,
+      endDate: end_date,
+      shift,
+      machine,
+    });
+  } catch (error) {
+    if (liveRequest) return [];
+    return rawDataService.getParsedShifts({
+      date,
+      start_date,
+      end_date,
+      shift,
+      machine,
+      use_shift_summary: true,
+    });
+  }
 };
 
 const GROUP_PERFORMANCE_CACHE_TTL_MS = 15 * 1000;
@@ -134,7 +160,7 @@ router.get('/production', async (req, res) => {
     const range = getDateRange(date || start_date, date || end_date);
     const selectedShift = shift === 'all' ? 'all' : normalizeShift(shift);
 
-    const rawRows = await rawDataService.getParsedShifts({
+    const rawRows = await getOperationalRows({
       start_date: range.start,
       end_date: range.end,
       // Load the full range once so the response can keep filter options stable
@@ -313,7 +339,7 @@ router.get('/group-performance', async (req, res) => {
     let performancePromise = groupPerformanceInFlight.get(cacheKey);
     if (!performancePromise) {
       performancePromise = Promise.all([
-        rawDataService.getParsedShifts({ date, shift, factory_id: factoryId, latest_only: true }),
+        getOperationalRows({ date, shift, factory_id: factoryId }),
         factoryId
           ? Loom.find({ factory_id: factoryId }, 'loom_number loom_group assigned_weaver_id')
             .populate('assigned_weaver_id', 'name')
@@ -408,44 +434,10 @@ router.get('/weavers', async (req, res) => {
   try {
     const { date, shift } = req.query;
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const currentLooms = await rawDataService.getParsedShifts({ date, shift, use_shift_summary: true });
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view analytics' });
 
-    let weavers = [];
-    if (factoryId) {
-      weavers = await Employee.find({ factory_id: factoryId, type: 'weaver', is_active: true });
-    }
-
-    if (!weavers.length) {
-      // Create fallback list from current machines
-      const weaverAnalytics = currentLooms.map((l, i) => ({
-        weaver_name: `Weaver ${(i % 5) + 1}`,
-        employee_id: `EMP-00${(i % 5) + 1}`,
-        shift: l.shift,
-        avg_efficiency: l.efficiency,
-        total_picks: l.picks,
-        total_meters: Math.round(l.meters),
-        total_stops: l.stops,
-        run_hours: Math.round(l.runningtime / 3600)
-      }));
-
-      return res.json({ weaver_analytics: weaverAnalytics });
-    }
-
-    const weaverMap = {};
-    weavers.forEach(w => {
-      weaverMap[w._id.toString()] = {
-        weaver_name: w.name,
-        employee_id: w.employee_id,
-        shift: w.shift || 'A',
-        total_picks: 0,
-        total_meters: 0,
-        efficiencies: [],
-        total_stops: 0,
-        run_hours: 0
-      };
-    });
-
-    res.json({ weaver_analytics: Object.values(weaverMap) });
+    const weaverAnalytics = await getOverviewRows({ factoryId, date, shift });
+    res.json({ weaver_analytics: weaverAnalytics, source: 'weaver_efficiency_summary' });
   } catch (error) {
     console.error('Weaver analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch weaver analytics' });

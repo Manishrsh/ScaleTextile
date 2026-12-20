@@ -4,6 +4,7 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 const Alert = require('../models/Alert.model');
 const Loom = require('../models/Loom.model');
 const rawDataService = require('../services/rawDataService');
+const operationalReadModelService = require('../services/operationalReadModelService');
 
 router.use(authenticateUser);
 
@@ -12,18 +13,21 @@ router.get('/overview', async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
 
-    // Reuse the shift rows loaded during synchronization rather than reading them again.
-    const currentLooms = factoryId
-      ? await rawDataService.syncLoomsTable(factoryId)
-      : await rawDataService.getParsedShifts({ nr: 'Current' });
-    const loomMap = currentLooms.length > 0 ? currentLooms : await rawDataService.getParsedShifts();
+    // Live dashboard values come from the trigger-maintained current read
+    // model. The raw-data path remains a safe fallback during migration rollout.
+    let currentLooms;
+    try {
+      currentLooms = await operationalReadModelService.getLiveLooms(factoryId);
+    } catch (error) {
+      currentLooms = [];
+    }
 
-    const [dbLooms, longStopsRaw, airconInfo, alerts] = await Promise.all([
+    let [dbLooms, longStopsRaw, airconInfo, alerts] = await Promise.all([
       factoryId
         ? Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id')
         : Promise.resolve([]),
       rawDataService.getLongStopsData(),
-      rawDataService.getAirconData(),
+      operationalReadModelService.getCurrentAirconData().catch(() => rawDataService.getAirconData()),
       factoryId
         ? Alert.find({ factory_id: factoryId, is_resolved: false })
             .sort({ created_at: -1 })
@@ -31,6 +35,12 @@ router.get('/overview', async (req, res) => {
             .populate('loom_id compressor_id')
         : Promise.resolve([]),
     ]);
+
+    const loomMap = factoryId && dbLooms.length
+      ? currentLooms.filter((loom) => dbLooms.some((dbLoom) => (
+        dbLoom.loom_number === loom.loom_number || dbLoom.loom_number === `L-${loom.machine}`
+      )))
+      : currentLooms;
 
     const totalCount = loomMap.length;
     const runningCount = loomMap.filter(l => l.status === 'running').length;
@@ -185,8 +195,20 @@ router.get('/overview', async (req, res) => {
 // Today vs Yesterday Comparison
 router.get('/comparison', async (req, res) => {
   try {
-    const currentLooms = await rawDataService.getParsedShifts({ nr: 'Current' });
-    const pastLooms = await rawDataService.getParsedShifts({ nr: -1 });
+    let currentLooms;
+    try {
+      currentLooms = await operationalReadModelService.getLiveLooms(req.user.factory_id?._id || req.user.factory_id);
+    } catch (error) {
+      currentLooms = [];
+    }
+
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    let pastLooms;
+    try {
+      pastLooms = await operationalReadModelService.getPerformanceRows({ date: yesterday });
+    } catch (error) {
+      pastLooms = await rawDataService.getParsedShifts({ date: yesterday, use_shift_summary: true });
+    }
 
     const todayPicks = currentLooms.reduce((sum, log) => sum + (log.picks || 0), 0);
     const yesterdayPicks = pastLooms.reduce((sum, log) => sum + (log.picks || 0), 0);
@@ -228,7 +250,12 @@ router.get('/comparison', async (req, res) => {
 router.get('/live', async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const currentLooms = await rawDataService.getParsedShifts({ nr: 'Current' });
+    let currentLooms;
+    try {
+      currentLooms = await operationalReadModelService.getLiveLooms(req.user.factory_id?._id || req.user.factory_id);
+    } catch (error) {
+      currentLooms = [];
+    }
 
     let dbLooms = [];
     if (factoryId) {

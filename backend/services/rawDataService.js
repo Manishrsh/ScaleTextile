@@ -871,19 +871,19 @@ async function getLongStopsData(filters = {}) {
     try {
       docs = await prisma.$queryRaw`
         WITH selected_sources AS (
-          SELECT id, date, time
-          FROM public.raw_data
+          SELECT source_id AS id, snapshot_date AS date, snapshot_time AS time
+          FROM public.raw_data_long_stop_event_summary
           WHERE (
-            (${hasDate} AND date IN (${date}, ${compactDate}))
+            (${hasDate} AND snapshot_date IN (${date}, ${compactDate}))
             OR (${hasRange} AND (
-              date BETWEEN ${start} AND ${end}
-              OR date BETWEEN ${compactStart} AND ${compactEnd}
-              OR date = ''
-              OR date IS NULL
+              snapshot_date BETWEEN ${start} AND ${end}
+              OR snapshot_date BETWEEN ${compactStart} AND ${compactEnd}
+              OR snapshot_date = ''
             ))
             OR (NOT ${hasDate} AND NOT ${hasRange})
           )
-          ORDER BY id DESC
+          GROUP BY source_id, snapshot_date, snapshot_time
+          ORDER BY source_id DESC
           LIMIT 50
         )
         SELECT

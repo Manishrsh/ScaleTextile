@@ -161,7 +161,11 @@ function ReportsPage() {
             <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>
               {reports.find(r => r.id === appliedFilters.report)?.name}
             </h3>
-            <span className="text-xs text-gray-500 font-mono">Live Data Source: raw_data</span>
+            <span className="text-xs text-gray-500 font-mono">
+              {appliedFilters.report === 'weaver'
+                ? 'Efficiency Source: weaver_efficiency_summary · refreshes every 2 hours'
+                : 'Live Data Source: raw_data'}
+            </span>
           </div>
           <ReportContent type={appliedFilters.report} data={reportData} />
         </div>

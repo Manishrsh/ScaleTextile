@@ -5,11 +5,11 @@ const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const PunchLog = require('../models/PunchLog.model');
 const Loom = require('../models/Loom.model');
-const LoomLog = require('../models/LoomLog.model');
-const { prisma } = require('../db');
-const { Prisma } = require('@prisma/client');
+const { addDays, getDailyRows } = require('../services/weaverEfficiencyService');
+const weaverAssignmentRoutes = require('./weaver-assignment.routes');
 
 router.use(authenticateUser);
+router.use('/weaver-assignments', weaverAssignmentRoutes);
 
 const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
 const parsePagination = (query) => {
@@ -101,122 +101,29 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
     const { weaver_id, startDate, endDate } = req.query;
     const factoryId = getFactoryId(req.user);
     const weaverId = Number(weaver_id);
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (!Number.isInteger(weaverId) || weaverId < 1 || !startDate || !endDate || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    if (!Number.isInteger(weaverId) || weaverId < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(endDate || '')) || startDate > endDate) {
       return res.status(400).json({ error: 'Valid weaver_id, startDate, and endDate are required' });
     }
-    const dayCount = Math.ceil((end.setHours(0, 0, 0, 0) - start.setHours(0, 0, 0, 0)) / 86400000) + 1;
+    const dayCount = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86400000) + 1;
     if (dayCount > 31) return res.status(400).json({ error: 'Date range cannot exceed 31 days' });
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view efficiency' });
 
-    // Get all looms assigned to this weaver
-    const weaver = await Employee.findOne({ _id: weaverId, factory_id: factoryId, type: 'Weaver' });
+    const weaver = await Employee.findOne({ _id: weaverId, factory_id: factoryId, type: { $in: ['weaver', 'Weaver'] } });
     if (!weaver) return res.status(404).json({ error: 'Weaver not found in this factory' });
-    const looms = await Loom.find({
-      factory_id: factoryId,
-      assigned_weaver_id: weaverId
-    }).select('_id');
-
-    if (looms.length === 0) {
-      // Return all zeros if weaver has no assigned looms
-      const dayRange = [];
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-        dayRange.push({ date: d.toISOString().split('T')[0], efficiency: 0 });
-      }
-      return res.json({ daily_efficiency: dayRange });
-    }
-
-    const loomIds = looms.map(l => l._id);
-
-    let dailyValues;
-    try {
-      dailyValues = await prisma.$queryRaw`
-        WITH summary_rows AS (
-          SELECT summary.summary_date, summary.efficiency_sum, summary.sample_count
-          FROM public.loom_daily_efficiency_summary AS summary
-          WHERE summary.factory_id = ${Number(factoryId)}
-            AND summary.loom_id IN (${Prisma.join(loomIds)})
-            AND summary.summary_date BETWEEN ${String(startDate)}::date AND ${String(endDate)}::date
-            AND NOT EXISTS (
-              SELECT 1
-              FROM public.loom_daily_efficiency_refresh_queue AS queued
-              WHERE queued.factory_id = summary.factory_id
-                AND queued.summary_date = summary.summary_date
-            )
-        ), queued_rows AS (
-          SELECT
-            queued.summary_date,
-            SUM(log.efficiency) AS efficiency_sum,
-            COUNT(*)::integer AS sample_count
-          FROM public.loom_daily_efficiency_refresh_queue AS queued
-          JOIN public.loom_logs AS log
-            ON log.factory_id = queued.factory_id
-            AND log."timestamp" >= (queued.summary_date::timestamp AT TIME ZONE 'UTC')
-            AND log."timestamp" < ((queued.summary_date + 1)::timestamp AT TIME ZONE 'UTC')
-            AND log.loom_id IN (${Prisma.join(loomIds)})
-            AND log.efficiency > 0
-          WHERE queued.factory_id = ${Number(factoryId)}
-            AND queued.summary_date BETWEEN ${String(startDate)}::date AND ${String(endDate)}::date
-          GROUP BY queued.summary_date
-        ), combined_rows AS (
-          SELECT * FROM summary_rows
-          UNION ALL
-          SELECT * FROM queued_rows
-        )
-        SELECT
-          summary_date::text AS date,
-          (SUM(efficiency_sum) / NULLIF(SUM(sample_count), 0))::float8 AS efficiency
-        FROM combined_rows
-        GROUP BY summary_date
-        ORDER BY summary_date
-      `;
-    } catch (summaryError) {
-      console.error('Failed to read loom daily efficiency summary; falling back to loom logs:', summaryError);
-      const logs = await LoomLog.find({
-        loom_id: { $in: loomIds },
-        factory_id: factoryId,
-        timestamp: {
-          $gte: start,
-          $lt: new Date(end.getTime() + 24 * 60 * 60 * 1000)
-        },
-        efficiency: { $ne: null }
-      }).select('timestamp efficiency');
-      dailyValues = logs
-        .filter((log) => Number(log.efficiency) > 0)
-        .map((log) => ({
-          date: log.timestamp.toISOString().split('T')[0],
-          efficiency: Number(log.efficiency),
-        }));
-    }
-
-    const efficiencyByDate = {};
-    dailyValues.forEach(({ date, efficiency }) => {
-      if (!efficiencyByDate[date]) efficiencyByDate[date] = [];
-      if (Number(efficiency) > 0) efficiencyByDate[date].push(Number(efficiency));
-    });
-
-    // Calculate daily averages
+    const dailyValues = await getDailyRows({ factoryId, weaverId, startDate, endDate });
+    const valuesByDate = new Map(dailyValues.map((row) => [row.date, row]));
     const dailyEfficiency = [];
-    const rangeStart = new Date(startDate);
-    const rangeEnd = new Date(endDate);
-    
-    for (let d = new Date(rangeStart); d <= rangeEnd; d.setDate(d.getDate() + 1)) {
-      const dateStr = d.toISOString().split('T')[0];
-      const dayEfficiencies = efficiencyByDate[dateStr] || [];
-      const avgEfficiency = dayEfficiencies.length > 0
-        ? (dayEfficiencies.reduce((a, b) => a + b, 0) / dayEfficiencies.length).toFixed(1)
-        : 0;
-      
+    for (let date = startDate; date <= endDate; date = addDays(date, 1)) {
+      const row = valuesByDate.get(date);
+      const sampleCount = Number(row?.sample_count) || 0;
+      const efficiency = sampleCount ? (Number(row.efficiency_sum) || 0) / sampleCount : 0;
       dailyEfficiency.push({
-        date: dateStr,
-        efficiency: parseFloat(avgEfficiency)
+        date,
+        efficiency: Math.round(efficiency * 10) / 10,
       });
     }
 
-    res.json({ daily_efficiency: dailyEfficiency });
+    res.json({ daily_efficiency: dailyEfficiency, source: 'weaver_efficiency_summary' });
   } catch (error) {
     console.error('Get weaver daily efficiency error:', error);
     res.status(500).json({ error: 'Failed to fetch weaver efficiency data' });

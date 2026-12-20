@@ -3,6 +3,9 @@ const router = express.Router();
 const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
 const rawDataService = require('../services/rawDataService');
+const operationalReadModelService = require('../services/operationalReadModelService');
+const loomMonitoringRoutes = require('./loom-monitoring.routes');
+const { getLiveMonitoring } = require('../services/weaverAssignmentService');
 
 const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
 const findScopedLoom = async (id, factoryId) => {
@@ -16,7 +19,44 @@ const findScopedLoom = async (id, factoryId) => {
   return Loom.findOne({ loom_number: loomNumber, factory_id: factoryId });
 };
 
+const normalizeDate = (value) => {
+  const compact = String(value || '').replace(/-/g, '');
+  return compact.length === 8
+    ? compact.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+    : String(value || '');
+};
+
+const isToday = (value) => normalizeDate(value) === new Date().toISOString().slice(0, 10);
+
+const getLiveLooms = async (factoryId) => {
+  return getLiveMonitoring(factoryId);
+};
+
+const getHistoricalLooms = async (filters) => {
+  try {
+    return await operationalReadModelService.getPerformanceRows(filters);
+  } catch (error) {
+    return rawDataService.getParsedShifts({ ...filters, use_shift_summary: true });
+  }
+};
+
+const getLiveSnapshot = async () => {
+  try {
+    const snapshot = await operationalReadModelService.getLiveSnapshot();
+    if (snapshot.looms.length || snapshot.aircon.aircon.length || snapshot.orders.length) return snapshot;
+  } catch (error) {
+    // Fall through to the legacy single-document read during deployment.
+  }
+  const latestDocument = await rawDataService.getLatestDocument();
+  return {
+    looms: [],
+    aircon: await rawDataService.getAirconData(latestDocument),
+    orders: await rawDataService.getOrderData(latestDocument),
+  };
+};
+
 router.use(authenticateUser);
+router.use('/monitoring', loomMonitoringRoutes);
 
 // Get all looms
 // Get all looms
@@ -28,22 +68,23 @@ router.get('/', async (req, res) => {
     const normalizedShift = requestedShift?.replace(/^shift\s*/i, '').trim().toUpperCase();
     const shift = normalizedShift === 'ALL' ? 'all' : (normalizedShift || undefined);
 
-    // Historical/current-shift lookups are read-only. Do not sync every loom
-    // before answering a filtered request.
-    if (!date && (!shift || shift === 'all')) {
-      await rawDataService.syncLoomsTable(factoryId);
+    const liveRequested = !date || isToday(date);
+    let currentShifts = [];
+    if (liveRequested) {
+      const liveRows = await getLiveLooms(factoryId);
+      const shiftRows = shift && shift !== 'all'
+        ? liveRows.filter((row) => String(row.shift || '').toUpperCase() === shift)
+        : liveRows;
+      // If a user selects an earlier shift today, use the historical summary;
+      // the active shift always remains live.
+      if (shiftRows.length) currentShifts = shiftRows;
     }
-
-    // Start settings and the indexed raw-data query together. getParsedShifts
-    // joins the same in-flight settings lookup when it applies shift rules.
-    const [, currentShifts] = await Promise.all([
-      rawDataService.getshifttime(shift, factoryId),
-      rawDataService.getParsedShifts({
+    if (!currentShifts.length) {
+      currentShifts = await getHistoricalLooms({
+        date: date || undefined,
         shift,
-        date: date || undefined,       // date from query param or latest raw_data row
-        factory_id: factoryId,
-      }),
-    ]);
+      });
+    }
 
     // Avoid all metadata reads when the requested date/shift has no data.
     if (!currentShifts.length) return res.json({ looms: [] });
@@ -58,16 +99,13 @@ router.get('/', async (req, res) => {
       query.assigned_weaver_id = Number(weaver);
     }
 
-    const [dbLooms, latestDocument] = await Promise.all([
+    const [dbLooms, liveSnapshot] = await Promise.all([
       // Only fields used by this response are selected; article/order are not.
       Loom.find(query, 'loom_number factory_id loom_group assigned_weaver_id target_picks')
         .populate('assigned_weaver_id', 'name employee_id'),
-      rawDataService.getLatestDocument()
+      getLiveSnapshot()
     ]);
-    const [airconInfo, orderData] = await Promise.all([
-      rawDataService.getAirconData(latestDocument),
-      rawDataService.getOrderData(latestDocument)
-    ]);
+    const { aircon: airconInfo, orders: orderData } = liveSnapshot;
 
     const dbLoomsByNumber = new Map(dbLooms.map((loom) => [loom.loom_number, loom]));
     const airconByMachine = new Map(airconInfo.aircon.map((item) => [item.machine, item]));
@@ -202,7 +240,10 @@ router.get('/:id', async (req, res) => {
     if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
 
     const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
-    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine, factory_id: factoryId });
+    const machineShifts = await getLiveLooms(factoryId).then((rows) => {
+      const live = rows.filter((row) => row.machine === formattedMachine);
+      return live.length ? live : getHistoricalLooms({ machine: formattedMachine, factory_id: factoryId });
+    });
 
     if (!machineShifts.length) {
       return res.status(404).json({ error: 'Loom not found' });
@@ -210,11 +251,9 @@ router.get('/:id', async (req, res) => {
 
     const current = machineShifts.find(s => s.nr === 'Current') || machineShifts[0];
 
-    const airconInfo = await rawDataService.getAirconData();
-    const aircon = airconInfo.aircon.find(a => a.machine === formattedMachine);
-
-    const orderData = await rawDataService.getOrderData();
-    const order = orderData.find(o => o.machine === formattedMachine);
+    const liveSnapshot = await getLiveSnapshot();
+    const aircon = liveSnapshot.aircon.aircon.find(a => a.machine === formattedMachine);
+    const order = liveSnapshot.orders.find(o => o.machine === formattedMachine);
 
     const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
 
@@ -263,7 +302,10 @@ router.get('/:id/timeline', async (req, res) => {
     const dbLoom = await findScopedLoom(id, factoryId);
     if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
     const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
-    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
+    const machineShifts = await getLiveLooms(factoryId).then((rows) => {
+      const live = rows.filter((row) => row.machine === formattedMachine);
+      return live.length ? live : getHistoricalLooms({ machine: formattedMachine });
+    });
 
     res.json({ timeline: machineShifts });
   } catch (error) {
@@ -281,7 +323,10 @@ router.get('/:id/stop-reasons', async (req, res) => {
     const dbLoom = await findScopedLoom(id, factoryId);
     if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
     const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
-    const machineShifts = await rawDataService.getParsedShifts({ machine: formattedMachine });
+    const machineShifts = await getLiveLooms(factoryId).then((rows) => {
+      const live = rows.filter((row) => row.machine === formattedMachine);
+      return live.length ? live : getHistoricalLooms({ machine: formattedMachine });
+    });
 
     const totalWarp = machineShifts.reduce((sum, s) => sum + (s.warp || 0), 0);
     const totalFilling = machineShifts.reduce((sum, s) => sum + (s.filling || 0), 0);
