@@ -46,6 +46,7 @@ test('assignment persistence uses explicit transaction writes', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'weaverAssignmentService.js'), 'utf8');
   assert.doesNotMatch(source, new RegExp(['ON', 'CONFLICT'].join('\\s+'), 'i'));
   assert.match(source, /pg_advisory_xact_lock/);
+  assert.match(source, /SELECT 1::integer AS locked FROM assignment_lock/);
   assert.match(source, /FOR UPDATE/);
   assert.match(source, /INSERT INTO/);
   assert.match(source, /UPDATE/);

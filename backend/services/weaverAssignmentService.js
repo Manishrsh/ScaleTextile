@@ -384,7 +384,10 @@ async function createAssignments({ factoryId, groupId, weaverIds, shiftId, assig
       // this identity even when the table has no unique constraint. Sorting
       // Weaver IDs above also prevents lock-order deadlocks for batch saves.
       await tx.$queryRawUnsafe(
-        'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+        `WITH assignment_lock AS MATERIALIZED (
+           SELECT pg_advisory_xact_lock(hashtext($1)::bigint)
+         )
+         SELECT 1::integer AS locked FROM assignment_lock`,
         assignmentIdentityKey(identity),
       );
 
