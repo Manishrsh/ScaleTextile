@@ -24,6 +24,7 @@ function LongStopScreen() {
   });
   const [stops, setStops] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     fetchData(appliedFilters);
@@ -35,14 +36,17 @@ function LongStopScreen() {
 
   const fetchData = async (activeFilters = appliedFilters) => {
     setLoading(true);
+    setError('');
     try {
       const response = await axios.get(
         `${API_URL}/api/analytics/long-stops?date=${activeFilters.date}&shift=${activeFilters.shift}`,
         { withCredentials: true }
       );
       setStops(response.data.long_stops || []);
-    } catch (error) {
-      console.error('Failed to fetch long stops:', error);
+    } catch (requestError) {
+      console.error('Failed to fetch long stops:', requestError);
+      setError(requestError.response?.data?.error || 'Unable to load long stop analytics.');
+      setStops([]);
     } finally {
       setLoading(false);
     }
@@ -98,6 +102,7 @@ function LongStopScreen() {
 
   return (
     <div className="space-y-6">
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</div>}
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
@@ -187,7 +192,9 @@ function LongStopScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
-              {filteredStops.map((stop, idx) => {
+              {filteredStops.length === 0 ? (
+                <tr><td colSpan="7" className="py-6 text-center text-gray-500">{error ? 'Unable to load stop records.' : 'No long stops match the selected filters.'}</td></tr>
+              ) : filteredStops.map((stop, idx) => {
                 const isWorst = idx < 3;
                 return (
                   <tr key={idx} className={`hover:bg-blue-50 ${isWorst ? 'bg-red-50/50' : ''}`}>

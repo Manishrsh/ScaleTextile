@@ -43,18 +43,14 @@ const getMachineGroup = (loom, serial) => {
 
 const getOperationalRows = async ({ date, start_date, end_date, shift, machine, factory_id } = {}) => {
   const liveRequest = !date && !start_date && !end_date;
-  try {
-    if (liveRequest) return await operationalReadModelService.getLiveLooms(factory_id);
-    return await operationalReadModelService.getPerformanceRows({
-      date,
-      startDate: start_date,
-      endDate: end_date,
-      shift,
-      machine,
-    });
-  } catch (error) {
-    return [];
-  }
+  if (liveRequest) return operationalReadModelService.getLiveLooms(factory_id);
+  return operationalReadModelService.getPerformanceRows({
+    date,
+    startDate: start_date,
+    endDate: end_date,
+    shift,
+    machine,
+  });
 };
 
 const GROUP_PERFORMANCE_CACHE_TTL_MS = 15 * 1000;
