@@ -1,8 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Stack, Plus, Pencil, Trash, X, User, Cpu, Check, Info } from '@phosphor-icons/react';
+import { Stack, Plus, Pencil, Trash, X, User, Cpu, FloppyDisk } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
+
+const getLoomId = (loom) => String(loom?._id ?? loom?.id);
+const getLoomIds = (group) => (group?.looms || []).map(getLoomId);
+const haveSameLooms = (first = [], second = []) => (
+  first.length === second.length && first.every((loomId, index) => loomId === second[index])
+);
 
 function GroupConfigScreen() {
   const [groups, setGroups] = useState([]);
@@ -14,6 +20,8 @@ function GroupConfigScreen() {
   const [showEditForm, setShowEditForm] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [savedLoomIdsByGroup, setSavedLoomIdsByGroup] = useState({});
+  const [savingLoomChanges, setSavingLoomChanges] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -36,6 +44,9 @@ function GroupConfigScreen() {
       });
       const fetchedGroups = response.data.groups || [];
       setGroups(fetchedGroups);
+      setSavedLoomIdsByGroup(Object.fromEntries(
+        fetchedGroups.map(group => [group._id, getLoomIds(group)]),
+      ));
 
       if (fetchedGroups.length > 0) {
         const groupToSelect = fetchedGroups.find(g => g._id === currentGroupId) || fetchedGroups[0];
@@ -81,6 +92,10 @@ function GroupConfigScreen() {
       });
       setGroups([...groups, response.data.group]);
       setSelectedGroup(response.data.group);
+      setSavedLoomIdsByGroup(prev => ({
+        ...prev,
+        [response.data.group._id]: getLoomIds(response.data.group),
+      }));
       setShowAddForm(false);
       setFormData({ name: '', description: '', assigned_employee_id: '', assigned_employee_name: '' });
       setSuccess('Group created successfully');
@@ -116,6 +131,11 @@ function GroupConfigScreen() {
         withCredentials: true
       });
       setGroups(groups.filter(g => g._id !== selectedGroup._id));
+      setSavedLoomIdsByGroup(prev => {
+        const next = { ...prev };
+        delete next[selectedGroup._id];
+        return next;
+      });
       setSelectedGroup(groups.length > 1 ? groups[0] : null);
       setSuccess('Group deleted successfully');
       setTimeout(() => setSuccess(null), 3000);
@@ -125,35 +145,56 @@ function GroupConfigScreen() {
     }
   };
 
-  const handleAddLoomToGroup = async (loomId) => {
-    try {
-      await axios.post(
-        `${API_URL}/api/groups/${selectedGroup._id}/add-loom/${loomId}`,
-        {},
-        { withCredentials: true }
-      );
-      await fetchGroups(selectedGroup._id);
-      setSuccess('Loom added to group');
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to add loom');
-      setTimeout(() => setError(null), 3000);
-    }
+  const handleAddLoomToGroup = (loom) => {
+    if (!selectedGroup || getLoomIds(selectedGroup).includes(getLoomId(loom))) return;
+
+    const nextLooms = [...(selectedGroup.looms || []), loom];
+    setGroups(currentGroups => currentGroups.map(group => (
+      group._id === selectedGroup._id ? { ...group, looms: nextLooms } : group
+    )));
+    setSelectedGroup(currentGroup => currentGroup ? { ...currentGroup, looms: nextLooms } : currentGroup);
+    setSuccess('Loom added. Click Save to apply changes.');
+    setTimeout(() => setSuccess(null), 3000);
   };
 
-  const handleRemoveLoomFromGroup = async (loomId) => {
+  const handleRemoveLoomFromGroup = (loomId) => {
+    if (!selectedGroup) return;
+
+    const nextLooms = (selectedGroup.looms || []).filter(loom => getLoomId(loom) !== String(loomId));
+    setGroups(currentGroups => currentGroups.map(group => (
+      group._id === selectedGroup._id ? { ...group, looms: nextLooms } : group
+    )));
+    setSelectedGroup(currentGroup => currentGroup ? { ...currentGroup, looms: nextLooms } : currentGroup);
+    setSuccess('Loom removed. Click Save to apply changes.');
+    setTimeout(() => setSuccess(null), 3000);
+  };
+
+  const handleSaveLoomChanges = async () => {
+    if (!selectedGroup || !hasPendingLoomChanges || savingLoomChanges) return;
+
     try {
-      await axios.post(
-        `${API_URL}/api/groups/${selectedGroup._id}/remove-loom/${loomId}`,
-        {},
-        { withCredentials: true }
+      setSavingLoomChanges(true);
+      const response = await axios.put(
+        `${API_URL}/api/groups/${selectedGroup._id}`,
+        { looms: getLoomIds(selectedGroup) },
+        { withCredentials: true },
       );
-      await fetchGroups(selectedGroup._id);
-      setSuccess('Loom removed from group');
+      const savedGroup = response.data.group;
+      setGroups(currentGroups => currentGroups.map(group => (
+        group._id === savedGroup._id ? savedGroup : group
+      )));
+      setSelectedGroup(savedGroup);
+      setSavedLoomIdsByGroup(prev => ({
+        ...prev,
+        [savedGroup._id]: getLoomIds(savedGroup),
+      }));
+      setSuccess('Loom changes saved successfully');
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to remove loom');
+      setError(err.response?.data?.error || 'Failed to save loom changes');
       setTimeout(() => setError(null), 3000);
+    } finally {
+      setSavingLoomChanges(false);
     }
   };
 
@@ -181,6 +222,9 @@ function GroupConfigScreen() {
   });
 
   const unassignedLooms = availableLooms.filter(l => !allAssignedLoomIds.has(l._id));
+  const hasPendingLoomChanges = selectedGroup
+    ? !haveSameLooms(getLoomIds(selectedGroup), savedLoomIdsByGroup[selectedGroup._id] || [])
+    : false;
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -368,6 +412,15 @@ function GroupConfigScreen() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={handleSaveLoomChanges}
+                  disabled={!hasPendingLoomChanges || savingLoomChanges}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                >
+                  <FloppyDisk size={15} />
+                  <span>{savingLoomChanges ? 'Saving...' : 'Save'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={openEditForm}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                 >
@@ -392,6 +445,9 @@ function GroupConfigScreen() {
                   <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                     Assigned Looms ({selectedGroup.looms?.length || 0})
                   </h4>
+                  {hasPendingLoomChanges && (
+                    <span className="text-[10px] font-semibold text-amber-600">Unsaved changes</span>
+                  )}
                 </div>
                 <div className="space-y-2 max-h-72 overflow-y-auto rounded-xl border border-slate-100 p-3 bg-slate-50/40">
                   {selectedGroup.looms && selectedGroup.looms.length > 0 ? (
@@ -437,7 +493,7 @@ function GroupConfigScreen() {
                           </div>
                         </div>
                         <button
-                          onClick={() => handleAddLoomToGroup(loom._id)}
+                          onClick={() => handleAddLoomToGroup(loom)}
                           className="px-2.5 py-1 text-xs font-semibold text-emerald-600 hover:bg-emerald-50 rounded-lg border border-emerald-200 transition-all"
                         >
                           + Add

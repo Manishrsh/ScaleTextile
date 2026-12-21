@@ -38,7 +38,7 @@ router.get('/weaver-performance', async (req, res) => {
         allocation_note: 'Group-level snapshot only. No individual Loom allocation or Weaver production attribution is assumed.',
       };
     });
-    res.json({ data: rows, source: 'tbl_loom_group_weaver_assignment + raw_data_loom_current' });
+    res.json({ data: rows, source: 'public.weaver_assignments + public.live_data' });
 
   } catch (error) {
     console.error('Weaver analytics error:', error);

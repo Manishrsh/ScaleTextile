@@ -3,8 +3,8 @@ const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
 const Employee = require('../models/Employee.model');
-const rawDataService = require('../services/rawDataService');
 const operationalReadModelService = require('../services/operationalReadModelService');
+const reportAnalyticsService = require('../services/reportAnalyticsService');
 const { getOverviewRows } = require('../services/weaverEfficiencyService');
 
 router.use(authenticateUser);
@@ -53,15 +53,7 @@ const getOperationalRows = async ({ date, start_date, end_date, shift, machine, 
       machine,
     });
   } catch (error) {
-    if (liveRequest) return [];
-    return rawDataService.getParsedShifts({
-      date,
-      start_date,
-      end_date,
-      shift,
-      machine,
-      use_shift_summary: true,
-    });
+    return [];
   }
 };
 
@@ -221,7 +213,7 @@ router.get('/production', async (req, res) => {
     ]);
 
     filteredRows.forEach((row) => {
-      const dateKey = row.date || range.start;
+      const dateKey = String(row.date || range.start);
       const dateBucket = trendMap.get(dateKey) || buildProductionBucket(dateKey, dateKey);
       addProductionRow(dateBucket, row);
       trendMap.set(dateKey, dateBucket);
@@ -317,10 +309,14 @@ router.get('/production', async (req, res) => {
       stop_reasons: [...stopReasonMap.entries()]
         .map(([name, value]) => ({ name, stops: Math.round(value) }))
         .filter((item) => item.stops > 0),
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
     });
   } catch (error) {
     console.error('Production analytics error:', error);
-    res.status(500).json({ error: 'Failed to fetch production analytics' });
+    res.status(500).json({
+      error: 'Failed to fetch production analytics',
+      ...(process.env.NODE_ENV !== 'production' ? { details: error.message } : {}),
+    });
   }
 });
 
@@ -394,7 +390,7 @@ router.get('/group-performance', async (req, res) => {
       value,
       expiresAt: Date.now() + GROUP_PERFORMANCE_CACHE_TTL_MS,
     });
-    res.json(value);
+    res.json({ ...value, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Group performance error:', error);
     res.status(500).json({ error: 'Failed to fetch group performance' });
@@ -407,7 +403,12 @@ router.get('/group-performance', async (req, res) => {
 router.get('/long-stops', async (req, res) => {
   try {
     const { date, shift, start_date, end_date } = req.query;
-    const longStops = await rawDataService.getLongStopsData({ date, shift, start_date, end_date });
+    const longStops = await reportAnalyticsService.getLongStopSummaryRows({
+      date,
+      shift,
+      startDate: start_date,
+      endDate: end_date,
+    });
     
     // Group by reason
     const reasonMap = {};
@@ -422,7 +423,32 @@ router.get('/long-stops', async (req, res) => {
 
     const byReason = Object.values(reasonMap);
 
-    res.json({ long_stops: longStops, by_reason: byReason });
+    const costPerMinute = Math.max(0, Number(req.query.downtime_cost_per_minute || 0));
+    byReason.forEach((item) => {
+      item.total_cost = Math.round(item.total_duration * costPerMinute * 100) / 100;
+    });
+    const maintenanceMap = {};
+    longStops.forEach((stop) => {
+      const key = stop.loom_number;
+      maintenanceMap[key] ||= { loom_number: key, event_count: 0, downtime_minutes: 0, top_reasons: {} };
+      maintenanceMap[key].event_count += 1;
+      maintenanceMap[key].downtime_minutes += Number(stop.duration_minutes) || 0;
+      maintenanceMap[key].top_reasons[stop.reason] = (maintenanceMap[key].top_reasons[stop.reason] || 0) + 1;
+    });
+    const maintenanceAnalytics = Object.values(maintenanceMap).map((item) => ({
+      ...item,
+      downtime_cost: Math.round(item.downtime_minutes * costPerMinute * 100) / 100,
+      top_reason: Object.entries(item.top_reasons).sort((a, b) => b[1] - a[1])[0]?.[0] || null,
+    })).sort((a, b) => b.downtime_minutes - a.downtime_minutes);
+
+    res.json({
+      long_stops: longStops,
+      by_reason: byReason,
+      downtime_cost_per_minute: costPerMinute,
+      total_downtime_cost: Math.round(longStops.reduce((sum, stop) => sum + (Number(stop.duration_minutes) || 0), 0) * costPerMinute * 100) / 100,
+      maintenance_analytics: maintenanceAnalytics,
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
+    });
   } catch (error) {
     console.error('Long stops analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch long stops analytics' });
@@ -437,10 +463,127 @@ router.get('/weavers', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view analytics' });
 
     const weaverAnalytics = await getOverviewRows({ factoryId, date, shift });
-    res.json({ weaver_analytics: weaverAnalytics, source: 'weaver_efficiency_summary' });
+    res.json({ weaver_analytics: weaverAnalytics, source: 'public.daily_shift_summary', data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Weaver analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch weaver analytics' });
+  }
+});
+
+// Read-model freshness is intentionally lightweight so dashboards can poll it
+// without re-running any production aggregation.
+router.get('/freshness', async (req, res) => {
+  try {
+    res.json({ data_freshness: await reportAnalyticsService.getFreshness() });
+  } catch (error) {
+    console.error('Analytics freshness error:', error);
+    res.status(500).json({ error: 'Failed to fetch analytics freshness' });
+  }
+});
+
+// Hourly environment trend with stoppage correlation. Both sides of the
+// response are read from their pre-aggregated tables in one SQL query.
+router.get('/aircon-trends', async (req, res) => {
+  try {
+    const { start_date, end_date, hours = 24 } = req.query;
+    const trends = await reportAnalyticsService.getAirconTrendCorrelation({ startDate: start_date, endDate: end_date, hours });
+    res.json({ trends, aircon_trends: trends, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
+  } catch (error) {
+    console.error('Aircon trends analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch aircon trends' });
+  }
+});
+
+// Current order snapshots are already one row per loom, so the endpoint adds
+// client-friendly progress and schedule fields without reading raw order JSON.
+router.get('/order-progress', async (req, res) => {
+  try {
+    const orders = await operationalReadModelService.getCurrentOrders();
+    const enriched = orders.map((order) => {
+      const target = Number(order.setorderlength) || 0;
+      const produced = Number(order.actualorderlength) || 0;
+      const completion = target > 0 ? Math.min(100, Math.max(0, (produced / target) * 100)) : 0;
+      return {
+        ...order,
+        completion_percentage: Math.round(completion * 10) / 10,
+        remaining_length: Math.max(0, target - produced),
+        eta_delay_prediction: {
+          status: completion >= 100 ? 'completed' : 'unknown',
+          delay_minutes: null,
+          reason: 'The current order snapshot does not include a target completion timestamp',
+        },
+      };
+    });
+    res.json({
+      orders: enriched,
+      summary: {
+        total_orders: enriched.length,
+        completed_orders: enriched.filter((order) => order.completion_percentage >= 100).length,
+        average_completion_percentage: enriched.length
+          ? Math.round(enriched.reduce((sum, order) => sum + order.completion_percentage, 0) / enriched.length * 10) / 10
+          : 0,
+      },
+      source: 'public.live_data',
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
+    });
+  } catch (error) {
+    console.error('Order progress analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch order progress analytics' });
+  }
+});
+
+router.get('/shift-comparison', async (req, res) => {
+  try {
+    const { date, start_date, end_date, shift = 'all' } = req.query;
+    const rows = await operationalReadModelService.getPerformanceRows({ date, startDate: start_date, endDate: end_date, shift });
+    const shifts = {};
+    rows.forEach((row) => {
+      const key = normalizeShift(row.shift);
+      shifts[key] ||= { shift: key, total_picks: 0, total_meters: 0, total_stops: 0, efficiencies: [], running_seconds: 0, machines: new Set() };
+      const target = shifts[key];
+      target.total_picks += Number(row.picks) || 0;
+      target.total_meters += Number(row.meters) || 0;
+      target.total_stops += Number(row.stops) || 0;
+      target.running_seconds += Number(row.runningtime) || 0;
+      target.machines.add(row.machine);
+      if (Number(row.efficiency) > 0) target.efficiencies.push(Number(row.efficiency));
+    });
+    const comparison = Object.values(shifts).map((item) => ({
+      shift: item.shift,
+      total_picks: Math.round(item.total_picks),
+      total_meters: Math.round(item.total_meters * 10) / 10,
+      total_stops: Math.round(item.total_stops),
+      avg_efficiency: item.efficiencies.length ? Math.round(item.efficiencies.reduce((sum, value) => sum + value, 0) / item.efficiencies.length * 10) / 10 : 0,
+      run_hours: Math.round(item.running_seconds / 3600 * 10) / 10,
+      active_machines: item.machines.size,
+    })).sort((a, b) => a.shift.localeCompare(b.shift));
+    res.json({ shift_comparison: comparison, source: 'public.daily_shift_summary', data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
+  } catch (error) {
+    console.error('Shift comparison analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch shift comparison analytics' });
+  }
+});
+
+router.get('/operator-efficiency', async (req, res) => {
+  try {
+    const { date, start_date, end_date, shift = 'all', machine = 'all' } = req.query;
+    const rows = await operationalReadModelService.getPerformanceRows({ date, startDate: start_date, endDate: end_date, shift, machine });
+    const efficiency = rows.map((row) => ({
+      operator: null,
+      operator_key: `${normalizeShift(row.shift)}:${row.machine}`,
+      shift: normalizeShift(row.shift),
+      machine: row.machine,
+      loom_number: row.loom_number,
+      article: row.article,
+      operator_efficiency: Number(row.weavereff) || 0,
+      running_efficiency: Number(row.running_efficiency) || 0,
+      total_picks: Number(row.picks) || 0,
+      total_stops: Number(row.stops) || 0,
+    }));
+    res.json({ operator_efficiency: efficiency, source: 'public.daily_shift_summary', data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
+  } catch (error) {
+    console.error('Operator efficiency analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch operator efficiency analytics' });
   }
 });
 

@@ -4,10 +4,10 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const Loom = require('../models/Loom.model');
-const rawDataService = require('../services/rawDataService');
 const operationalReadModelService = require('../services/operationalReadModelService');
+const reportAnalyticsService = require('../services/reportAnalyticsService');
 const { getDateRange, getReportRows, normalizeShift } = require('../services/weaverEfficiencyService');
-const { getFactoryId: getScopedFactoryId, getWeaverReports, getWeaverAssignmentHistoryReport } = require('../services/weaverAssignmentService');
+const { getFactoryId: getScopedFactoryId } = require('../services/weaverAssignmentService');
 
 router.use(authenticateUser);
 
@@ -30,15 +30,7 @@ const getOperationalRows = async ({ date, start_date, end_date, shift, machine, 
       machine,
     });
   } catch (error) {
-    if (!date && !start_date && !end_date) return [];
-    return rawDataService.getParsedShifts({
-      date,
-      start_date,
-      end_date,
-      shift,
-      machine,
-      use_shift_summary: true,
-    });
+    return [];
   }
 };
 
@@ -47,7 +39,9 @@ router.get('/production', async (req, res) => {
   try {
     const { date, start_date, end_date } = req.query;
     const factoryId = getScopedFactoryId(req.user);
-    const allShifts = await getOperationalRows({ date, start_date, end_date, factory_id: factoryId });
+    const allShifts = date || start_date || end_date
+      ? await reportAnalyticsService.getDailySummaryRows({ date, startDate: start_date, endDate: end_date })
+      : await getOperationalRows({ date, start_date, end_date, factory_id: factoryId });
 
     const grouped = {};
     allShifts.forEach(s => {
@@ -98,7 +92,7 @@ router.get('/production', async (req, res) => {
       run_hours: Math.round((g.running_seconds / 3600) * 10) / 10
     })).sort((a, b) => b.date.localeCompare(a.date) || a.shift.localeCompare(b.shift));
 
-    res.json({ production_report: productionReport });
+    res.json({ production_report: productionReport, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Production report error:', error);
     res.status(500).json({ error: 'Failed to generate production report' });
@@ -110,7 +104,9 @@ router.get('/shift-production', async (req, res) => {
   try {
     const { date, start_date, end_date, shift } = req.query;
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const allShifts = await getOperationalRows({ date, start_date, end_date, shift, factory_id: factoryId });
+    const allShifts = date || start_date || end_date
+      ? await reportAnalyticsService.getDailySummaryRows({ date, startDate: start_date, endDate: end_date, shift })
+      : await getOperationalRows({ date, start_date, end_date, shift, factory_id: factoryId });
 
     const shiftsMap = { A: null, B: null, C: null };
 
@@ -135,7 +131,7 @@ router.get('/shift-production', async (req, res) => {
       };
     });
 
-    res.json({ shift_report: Object.values(shiftsMap) });
+    res.json({ shift_report: Object.values(shiftsMap), data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Shift production report error:', error);
     res.status(500).json({ error: 'Failed to generate shift production report' });
@@ -179,7 +175,7 @@ router.get('/machine', async (req, res) => {
       };
     });
 
-    res.json({ machine_report: machineReport });
+    res.json({ machine_report: machineReport, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Machine report error:', error);
     res.status(500).json({ error: 'Failed to generate machine report' });
@@ -193,6 +189,33 @@ router.get('/weaver', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to generate report' });
 
     const { date, start_date, end_date, shift = 'all' } = req.query;
+    const summaryRows = await reportAnalyticsService.getWeaverPerformanceRows({ date, startDate: start_date, endDate: end_date, shift });
+    const weavers = await Employee.find({ factory_id: factoryId });
+    const weaverNames = new Map(weavers.map((weaver) => [Number(weaver._id), weaver]));
+    return res.json({
+      weaver_report: summaryRows.map((row) => ({
+        name: weaverNames.get(Number(row.weaver_id))?.name || 'Unknown Weaver',
+        weaver_name: weaverNames.get(Number(row.weaver_id))?.name || 'Unknown Weaver',
+        employee_id: weaverNames.get(Number(row.weaver_id))?.employee_id || row.weaver_id || null,
+        weaver_id: row.weaver_id,
+        total_picks: Number(row.total_picks) || 0,
+        total_meters: Number(row.total_meters) || 0,
+        avg_efficiency: Number(row.avg_efficiency) || 0,
+        avg_running_efficiency: Number(row.avg_running_efficiency) || 0,
+        avg_weaver_efficiency: Number(row.avg_weaver_efficiency) || 0,
+        total_runningtime: Number(row.runningtime) || 0,
+        total_stopstime: Number(row.stopstime) || 0,
+        total_stops: Number(row.total_stops) || 0,
+        warp_stops: Number(row.warp_stops) || 0,
+        filling_stops: Number(row.filling_stops) || 0,
+        other_stops: Number(row.other_stops) || 0,
+        loom_count: Number(row.machine_count) || 0,
+        date: row.date,
+        shift: row.shift,
+      })),
+      source: 'public.daily_shift_summary',
+      live_status: false,
+    });
     if (!start_date || !end_date || start_date === end_date || date) {
       const assignmentReport = await getWeaverReports(factoryId, { date, shiftCode: shift });
       const weaverReport = assignmentReport.rows.map((row) => ({
@@ -225,8 +248,8 @@ router.get('/weaver', async (req, res) => {
 router.get('/long-stops', async (req, res) => {
   try {
     const { date, start_date, end_date } = req.query;
-    const longStops = await rawDataService.getLongStopsData({ date, start_date, end_date });
-    res.json({ long_stops_report: longStops });
+    const longStops = await reportAnalyticsService.getLongStopSummaryRows({ date, startDate: start_date, endDate: end_date });
+    res.json({ long_stops_report: longStops, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Long stops report error:', error);
     res.status(500).json({ error: 'Failed to generate long stops report' });
@@ -275,6 +298,143 @@ router.get('/power', async (req, res) => {
   } catch (error) {
     console.error('Power report error:', error);
     res.status(500).json({ error: 'Failed to generate power report' });
+  }
+});
+
+const periodKey = (date, period) => {
+  if (period === 'monthly') return String(date).slice(0, 7);
+  if (period === 'weekly') {
+    const value = new Date(`${date}T00:00:00.000Z`);
+    const day = value.getUTCDay() || 7;
+    value.setUTCDate(value.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(value.getUTCFullYear(), 0, 1));
+    const week = Math.ceil((((value - yearStart) / 86400000) + 1) / 7);
+    return `${value.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+  return String(date);
+};
+
+const buildPeriodReport = (rows, period) => {
+  const buckets = new Map();
+  rows.forEach((row) => {
+    const key = periodKey(row.date, period);
+    const bucket = buckets.get(key) || {
+      _id: { period: key },
+      period: key,
+      total_picks: 0,
+      total_meters: 0,
+      efficiencies: [],
+      speeds: [],
+      total_stops: 0,
+      warp_stops: 0,
+      filling_stops: 0,
+      other_stops: 0,
+      running_seconds: 0,
+      machines: new Set(),
+    };
+    bucket.total_picks += Number(row.picks) || 0;
+    bucket.total_meters += Number(row.meters) || 0;
+    bucket.total_stops += Number(row.stops) || 0;
+    bucket.warp_stops += Number(row.warp) || 0;
+    bucket.filling_stops += Number(row.filling) || 0;
+    bucket.other_stops += Number(row.other) || 0;
+    bucket.running_seconds += Number(row.runningtime) || 0;
+    bucket.machines.add(row.machine);
+    if (Number(row.efficiency) > 0) bucket.efficiencies.push(Number(row.efficiency));
+    if (Number(row.speed) > 0) bucket.speeds.push(Number(row.speed));
+    buckets.set(key, bucket);
+  });
+  return [...buckets.values()].map((bucket) => ({
+    _id: bucket._id,
+    period: bucket.period,
+    total_picks: Math.round(bucket.total_picks),
+    total_meters: Math.round(bucket.total_meters * 10) / 10,
+    avg_efficiency: bucket.efficiencies.length
+      ? Math.round(bucket.efficiencies.reduce((sum, value) => sum + value, 0) / bucket.efficiencies.length * 10) / 10
+      : 0,
+    avg_speed: bucket.speeds.length
+      ? Math.round(bucket.speeds.reduce((sum, value) => sum + value, 0) / bucket.speeds.length)
+      : 0,
+    total_stops: Math.round(bucket.total_stops),
+    warp_stops: Math.round(bucket.warp_stops),
+    filling_stops: Math.round(bucket.filling_stops),
+    other_stops: Math.round(bucket.other_stops),
+    run_hours: Math.round(bucket.running_seconds / 3600 * 10) / 10,
+    active_machines: bucket.machines.size,
+  })).sort((a, b) => b.period.localeCompare(a.period));
+};
+
+const periodReport = (period) => async (req, res) => {
+  try {
+    const { date, start_date, end_date, shift = 'all' } = req.query;
+    const rows = await reportAnalyticsService.getDailySummaryRows({ date, startDate: start_date, endDate: end_date, shift });
+    res.json({
+      production_report: buildPeriodReport(rows, period),
+      period,
+      source: 'public.daily_shift_summary',
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
+    });
+  } catch (error) {
+    console.error(`${period} production report error:`, error);
+    res.status(error.status || 500).json({ error: error.status === 400 ? error.message : `Failed to generate ${period} production report` });
+  }
+};
+
+router.get('/daily', periodReport('daily'));
+router.get('/weekly', periodReport('weekly'));
+router.get('/monthly', periodReport('monthly'));
+
+router.get('/aircon-trends', async (req, res) => {
+  try {
+    const { start_date, end_date, hours = 24 } = req.query;
+    const trends = await reportAnalyticsService.getAirconTrendCorrelation({ startDate: start_date, endDate: end_date, hours });
+    res.json({ aircon_trends: trends, trends, source: 'public.live_data + public.daily_shift_summary', data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
+  } catch (error) {
+    console.error('Aircon trends report error:', error);
+    res.status(500).json({ error: 'Failed to generate aircon trends report' });
+  }
+});
+
+const csvEscape = (value) => {
+  const text = value == null ? '' : String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+// Strictly bounded drill-down/export endpoint. `format=excel` returns an
+// Excel-compatible CSV download so this remains dependency-free and streamable.
+router.get('/raw-logs', async (req, res) => {
+  try {
+    const { start_date, end_date, page = 1, limit = 100, source = 'raw', format = 'json' } = req.query;
+    const result = await reportAnalyticsService.getRawLogPage({ startDate: start_date, endDate: end_date, page, limit, source });
+    if (format === 'csv' || format === 'excel') {
+      const rows = [
+        ...result.raw.rows.map((row) => ({ source: 'daily_shift_summary', ...row })),
+      ];
+      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const csv = [columns.join(','), ...rows.map((row) => columns.map((column) => csvEscape(typeof row[column] === 'object' ? JSON.stringify(row[column]) : row[column])).join(','))].join('\n');
+      res.status(200);
+      res.set('Content-Type', format === 'excel' ? 'application/vnd.ms-excel; charset=utf-8' : 'text/csv; charset=utf-8');
+      res.set('Content-Disposition', `attachment; filename="raw-logs-${start_date}-${end_date}.${format === 'excel' ? 'xls' : 'csv'}"`);
+      return res.send(csv);
+    }
+    return res.json({
+      raw_logs: result.raw.rows,
+      aircon_readings: result.aircon.rows,
+      pagination: {
+        page: result.page,
+        limit: result.limit,
+        source: result.source,
+        raw_total: result.raw.total,
+        aircon_total: result.aircon.total,
+        total: result.raw.total + result.aircon.total,
+      },
+      date_range: { start_date: result.start_date, end_date: result.end_date },
+      source: 'public.daily_shift_summary',
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
+    });
+  } catch (error) {
+    console.error('Raw logs report error:', error);
+    res.status(error.status || 500).json({ error: error.status === 400 ? error.message : 'Failed to fetch raw logs' });
   }
 });
 

@@ -1,19 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
-const rawDataService = require('../services/rawDataService');
 const operationalReadModelService = require('../services/operationalReadModelService');
 
 router.use(authenticateUser);
 
 const getCurrentAircon = async () => {
-  try {
-    return await operationalReadModelService.getCurrentAirconData();
-  } catch (error) {
-    // Keep the raw-data path as a deployment-safe fallback until the migration
-    // has been applied in every environment.
-    return rawDataService.getAirconData();
-  }
+  return operationalReadModelService.getCurrentAirconData();
 };
 
 // Get current humidity readings from the trigger-maintained current read model.
@@ -49,7 +42,7 @@ router.get('/trends', async (req, res) => {
           temperature: 26.5,
           location: 'Main Weaving Hall',
         })),
-        source: 'raw_data_aircon_hourly_summary',
+        source: 'public.live_data',
       });
     }
 

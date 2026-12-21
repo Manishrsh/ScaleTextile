@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
     res.json(jsonSafe({
       monitoring: rows.slice(start, start + limit),
       pagination: { page, limit, total: rows.length, totalPages: Math.ceil(rows.length / limit) },
-      source: 'public.raw_data_loom_current',
+      source: 'public.live_data',
       stale_after_seconds: Number(process.env.LOOM_LIVE_STALE_SECONDS) || 300,
     }));
   } catch (error) {
@@ -36,7 +36,7 @@ router.get('/summary/group', async (req, res) => {
   try {
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
-    res.json(jsonSafe({ summary: await getMonitoringSummary(factoryId, { groupId: req.query.group_id }), source: 'public.raw_data_loom_current' }));
+    res.json(jsonSafe({ summary: await getMonitoringSummary(factoryId, { groupId: req.query.group_id }), source: 'public.live_data' }));
   } catch (error) {
     console.error('Group loom monitoring summary error:', error);
     res.status(error.status || 500).json({ error: error.message || 'Failed to fetch group monitoring summary' });
@@ -47,7 +47,7 @@ router.get('/summary/factory', async (req, res) => {
   try {
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
-    res.json(jsonSafe({ summary: await getMonitoringSummary(factoryId), source: 'public.raw_data_loom_current' }));
+    res.json(jsonSafe({ summary: await getMonitoringSummary(factoryId), source: 'public.live_data' }));
   } catch (error) {
     console.error('Factory loom monitoring summary error:', error);
     res.status(error.status || 500).json({ error: error.message || 'Failed to fetch factory monitoring summary' });
@@ -60,7 +60,7 @@ router.get('/:loom', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
     const rows = await getLiveMonitoring(factoryId, { loom: req.params.loom });
     if (!rows[0]) return res.status(404).json({ error: 'Loom not found in this factory' });
-    res.json(jsonSafe({ monitoring: rows[0], source: 'public.raw_data_loom_current' }));
+    res.json(jsonSafe({ monitoring: rows[0], source: 'public.live_data' }));
   } catch (error) {
     console.error('Single loom monitoring error:', error);
     res.status(error.status || 500).json({ error: error.message || 'Failed to fetch loom monitoring' });

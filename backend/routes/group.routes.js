@@ -80,6 +80,7 @@ router.post('/', checkRole(), async (req, res) => {
 router.put('/:id', checkRole(), async (req, res) => {
   try {
     const { name, description, assigned_employee_id, assigned_employee_name } = req.body;
+    const hasLoomChanges = Array.isArray(req.body.looms);
 
     const group = await LoomGroup.findById(req.params.id);
     if (!group) {
@@ -97,12 +98,61 @@ router.put('/:id', checkRole(), async (req, res) => {
       }
     }
 
-    await LoomGroup.findByIdAndUpdate(req.params.id, {
-      name,
-      description,
-      assigned_employee_id: assigned_employee_id || null,
-      assigned_employee_name
-    });
+    const groupUpdate = {};
+    if (name !== undefined) groupUpdate.name = name;
+    if (description !== undefined) groupUpdate.description = description;
+    if (assigned_employee_id !== undefined) groupUpdate.assigned_employee_id = assigned_employee_id || null;
+    if (assigned_employee_name !== undefined) groupUpdate.assigned_employee_name = assigned_employee_name;
+
+    if (hasLoomChanges) {
+      const parsedLoomIds = req.body.looms.map((loomId) => Number(loomId));
+      if (parsedLoomIds.some((loomId) => !Number.isInteger(loomId) || loomId <= 0)) {
+        return res.status(400).json({ error: 'One or more loom IDs are invalid' });
+      }
+      const requestedLoomIds = [...new Set(parsedLoomIds)];
+      const requestedLooms = requestedLoomIds.length
+        ? await Loom.find({
+            _id: { $in: requestedLoomIds },
+            factory_id: group.factory_id,
+          })
+        : [];
+
+      if (requestedLooms.length !== requestedLoomIds.length) {
+        return res.status(400).json({ error: 'One or more looms are invalid for this factory' });
+      }
+
+      const currentLoomIds = Array.isArray(group.looms) ? group.looms.map(Number) : [];
+      const allGroups = await LoomGroup.find({ factory_id: group.factory_id });
+
+      // A loom can belong to only one group. Remove the requested looms from
+      // any other group before assigning the complete list to this group.
+      for (const otherGroup of allGroups) {
+        if (String(otherGroup._id) === String(group._id)) continue;
+
+        const otherLoomIds = Array.isArray(otherGroup.looms) ? otherGroup.looms.map(Number) : [];
+        const nextOtherLoomIds = otherLoomIds.filter((loomId) => !requestedLoomIds.includes(loomId));
+        if (nextOtherLoomIds.length !== otherLoomIds.length) {
+          await LoomGroup.findByIdAndUpdate(otherGroup._id, { looms: nextOtherLoomIds });
+        }
+      }
+
+      groupUpdate.looms = requestedLoomIds;
+
+      if (currentLoomIds.length) {
+        await Loom.updateMany(
+          { factory_id: group.factory_id, _id: { $in: currentLoomIds }, loom_group: group.name },
+          { $set: { loom_group: null } },
+        );
+      }
+      if (requestedLoomIds.length) {
+        await Loom.updateMany(
+          { factory_id: group.factory_id, _id: { $in: requestedLoomIds } },
+          { $set: { loom_group: group.name } },
+        );
+      }
+    }
+
+    await LoomGroup.findByIdAndUpdate(req.params.id, groupUpdate);
 
     const populatedGroup = await LoomGroup.findById(group._id)
       .populate('assigned_employee_id', 'name employee_id')

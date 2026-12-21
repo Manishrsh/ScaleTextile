@@ -4,7 +4,6 @@ const { authenticateUser, checkRole } = require('../middleware/auth.middleware')
 const Order = require('../models/Order.model');
 const Article = require('../models/Article.model');
 const Loom = require('../models/Loom.model');
-const rawDataService = require('../services/rawDataService');
 const operationalReadModelService = require('../services/operationalReadModelService');
 
 const getFactoryId = user => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
@@ -18,7 +17,7 @@ const getPage = query => {
 
 async function getScopedOrderFeed(factoryId) {
   const [rawOrders, factoryLooms] = await Promise.all([
-    operationalReadModelService.getCurrentOrders().catch(() => rawDataService.getOrderData()),
+    operationalReadModelService.getCurrentOrders(),
     Loom.find({ factory_id: factoryId }),
   ]);
   const allowedMachines = new Set(factoryLooms.map(loom => normalizeMachine(loom.loom_number)));

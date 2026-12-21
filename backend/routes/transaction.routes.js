@@ -123,7 +123,7 @@ router.get('/weaver-daily-efficiency', async (req, res) => {
       });
     }
 
-    res.json({ daily_efficiency: dailyEfficiency, source: 'weaver_efficiency_summary' });
+    res.json({ daily_efficiency: dailyEfficiency, source: 'public.daily_shift_summary' });
   } catch (error) {
     console.error('Get weaver daily efficiency error:', error);
     res.status(500).json({ error: 'Failed to fetch weaver efficiency data' });

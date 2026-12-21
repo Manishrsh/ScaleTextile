@@ -2,8 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { authenticateUser, checkRole } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
-const rawDataService = require('../services/rawDataService');
+const LoomGroup = require('../models/LoomGroup.model');
 const operationalReadModelService = require('../services/operationalReadModelService');
+const reportAnalyticsService = require('../services/reportAnalyticsService');
 const loomMonitoringRoutes = require('./loom-monitoring.routes');
 const { getLiveMonitoring } = require('../services/weaverAssignmentService');
 
@@ -32,27 +33,33 @@ const getLiveLooms = async (factoryId) => {
   return getLiveMonitoring(factoryId);
 };
 
-const getHistoricalLooms = async (filters) => {
-  try {
-    return await operationalReadModelService.getPerformanceRows(filters);
-  } catch (error) {
-    return rawDataService.getParsedShifts({ ...filters, use_shift_summary: true });
+const machineKey = (row) => String(row?.machine || row?.loom_number || '')
+  .replace(/^L-/i, '')
+  .replace(/^0+/, '')
+  .padStart(2, '0');
+
+const dedupeLoomShifts = (rows = []) => {
+  const latest = new Map();
+  for (const row of rows) {
+    const key = [
+      normalizeDate(row.date),
+      machineKey(row),
+      String(row.shift || '').replace(/^shift\s*/i, '').trim().toUpperCase(),
+    ].join('|');
+    const previous = latest.get(key);
+    const rowSource = Number(row.source_id) || 0;
+    const previousSource = Number(previous?.source_id) || 0;
+    if (!previous || rowSource >= previousSource) latest.set(key, row);
   }
+  return [...latest.values()];
+};
+
+const getHistoricalLooms = async (filters) => {
+  return operationalReadModelService.getPerformanceRows(filters);
 };
 
 const getLiveSnapshot = async () => {
-  try {
-    const snapshot = await operationalReadModelService.getLiveSnapshot();
-    if (snapshot.looms.length || snapshot.aircon.aircon.length || snapshot.orders.length) return snapshot;
-  } catch (error) {
-    // Fall through to the legacy single-document read during deployment.
-  }
-  const latestDocument = await rawDataService.getLatestDocument();
-  return {
-    looms: [],
-    aircon: await rawDataService.getAirconData(latestDocument),
-    orders: await rawDataService.getOrderData(latestDocument),
-  };
+  return operationalReadModelService.getLiveSnapshot();
 };
 
 router.use(authenticateUser);
@@ -62,6 +69,12 @@ router.use('/monitoring', loomMonitoringRoutes);
 // Get all looms
 router.get('/', async (req, res) => {
   try {
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+    });
+
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
     const { group, date, shift: requestedShift, machine, weaver } = req.query;
@@ -83,15 +96,27 @@ router.get('/', async (req, res) => {
       currentShifts = await getHistoricalLooms({
         date: date || undefined,
         shift,
+        factory_id: factoryId,
       });
     }
+    currentShifts = dedupeLoomShifts(currentShifts);
 
     // Avoid all metadata reads when the requested date/shift has no data.
     if (!currentShifts.length) return res.json({ looms: [] });
 
     let query = { factory_id: factoryId };
+    let groupName = group;
     if (group && group !== 'all') {
-      query.loom_group = group;
+      // Dashboard filters may send either the machine-group ID or its name.
+      // Loom records store the group name, so resolve numeric IDs first.
+      if (/^\d+$/.test(String(group))) {
+        const groupRecord = await LoomGroup.findOne({
+          _id: Number(group),
+          factory_id: factoryId,
+        });
+        if (groupRecord) groupName = groupRecord.name;
+      }
+      query.loom_group = groupName;
     }
     // Apply the database-level filter only for a numeric employee ID. Weaver
     // names are filtered below after the employee relation is loaded.
@@ -108,17 +133,28 @@ router.get('/', async (req, res) => {
     const { aircon: airconInfo, orders: orderData } = liveSnapshot;
 
     const dbLoomsByNumber = new Map(dbLooms.map((loom) => [loom.loom_number, loom]));
+    const dbLoomsByMachine = new Map(
+      dbLooms.map((loom) => [
+        String(loom.loom_number || '').replace(/^L-/i, '').replace(/^0+/, '') || '0',
+        loom,
+      ])
+    );
     const airconByMachine = new Map(airconInfo.aircon.map((item) => [item.machine, item]));
     const orderByMachine = new Map(orderData.map((item) => [item.machine, item]));
 
     // Map each machine 01-20
     const looms = currentShifts.map(s => {
-      const dbLoom = dbLoomsByNumber.get(s.loom_number) || dbLoomsByNumber.get(`L-${s.machine}`);
+      const machineKey = String(s.machine || s.loom_number || '')
+        .replace(/^L-/i, '')
+        .replace(/^0+/, '') || '0';
+      const dbLoom = dbLoomsByNumber.get(s.loom_number)
+        || dbLoomsByNumber.get(`L-${s.machine}`)
+        || dbLoomsByMachine.get(machineKey);
       if (!dbLoom) return null;
       const aircon = airconByMachine.get(s.machine);
       const order = orderByMachine.get(s.machine);
 
-      if (group && group !== 'all' && dbLoom && dbLoom.loom_group !== group) {
+      if (group && group !== 'all' && dbLoom && dbLoom.loom_group !== groupName) {
         return null;
       }
 
@@ -189,6 +225,68 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Create a machine-master loom
+router.post('/', checkRole(), async (req, res) => {
+  try {
+    const factoryId = getFactoryId(req.user);
+    if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+
+    const body = req.body || {};
+    const supportedFields = ['loom_number', 'loom_group', 'status', 'target_picks', 'is_active'];
+    const displayOnlyFields = ['type', 'location'];
+    const unknownFields = Object.keys(body).filter(
+      (field) => !supportedFields.includes(field) && !displayOnlyFields.includes(field)
+    );
+    if (unknownFields.length) return res.status(400).json({ error: 'Unsupported loom fields' });
+
+    const inputNumber = typeof body.loom_number === 'string' ? body.loom_number.trim() : '';
+    if (!inputNumber || inputNumber.length > 50) {
+      return res.status(400).json({ error: 'A valid loom_number is required' });
+    }
+    const loomNumber = inputNumber.toUpperCase().startsWith('L-')
+      ? `L-${inputNumber.slice(2).trim()}`
+      : `L-${inputNumber}`;
+
+    const existing = await Loom.findOne({ loom_number: loomNumber, factory_id: factoryId });
+    if (existing) return res.status(409).json({ error: 'A loom with this number already exists' });
+
+    const allowedStatuses = new Set(['active', 'inactive', 'maintenance', 'offline', 'running', 'stopped']);
+    const status = body.status === undefined ? 'active' : String(body.status).trim().toLowerCase();
+    if (!allowedStatuses.has(status)) return res.status(400).json({ error: 'Invalid loom status' });
+
+    const data = {
+      loom_number: loomNumber,
+      factory_id: factoryId,
+      status,
+      is_active: body.is_active === undefined ? status !== 'inactive' : body.is_active,
+    };
+    if (typeof data.is_active !== 'boolean') {
+      return res.status(400).json({ error: 'is_active must be boolean' });
+    }
+    if (body.loom_group !== undefined) {
+      if (typeof body.loom_group !== 'string' || body.loom_group.trim().length > 50) {
+        return res.status(400).json({ error: 'Invalid loom group' });
+      }
+      data.loom_group = body.loom_group.trim() || null;
+    }
+    if (body.target_picks !== undefined) {
+      const targetPicks = Number(body.target_picks);
+      if (!Number.isFinite(targetPicks) || targetPicks < 0 || targetPicks > 1000000000) {
+        return res.status(400).json({ error: 'Invalid target picks' });
+      }
+      data.target_picks = targetPicks;
+    }
+
+    const loom = await Loom.create(data);
+    res.status(201).json({ loom });
+  } catch (error) {
+    console.error('Create loom error:', error);
+    res.status(error.code === 'P2002' ? 409 : 500).json({
+      error: error.code === 'P2002' ? 'A loom with this number already exists' : 'Failed to create loom',
+    });
+  }
+});
+
 // Get loom groups
 router.get('/groups/list', async (req, res) => {
   try {
@@ -255,7 +353,7 @@ router.get('/:id', async (req, res) => {
     const aircon = liveSnapshot.aircon.aircon.find(a => a.machine === formattedMachine);
     const order = liveSnapshot.orders.find(o => o.machine === formattedMachine);
 
-    const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
+    const longStops = await reportAnalyticsService.getLongStopSummaryRows({ machine: formattedMachine });
 
     const loomDetail = {
       _id: id,
@@ -354,7 +452,7 @@ router.get('/:id/long-stops', async (req, res) => {
     const dbLoom = await findScopedLoom(id, factoryId);
     if (!dbLoom) return res.status(404).json({ error: 'Loom not found' });
     const formattedMachine = String(dbLoom.loom_number.replace(/^L-/, '')).padStart(2, '0');
-    const longStops = await rawDataService.getLongStopsData({ machine: formattedMachine });
+    const longStops = await reportAnalyticsService.getLongStopSummaryRows({ machine: formattedMachine });
 
     res.json({ long_stops: longStops });
   } catch (error) {

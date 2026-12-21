@@ -178,6 +178,12 @@ button:active {
   letter-spacing: 0.02em;
 }
 
+.font-roboto-mono {
+  font-family: 'Roboto Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
 /* Label styling */
 .label-text {
   font-size: 10px;
@@ -330,6 +336,289 @@ button:active {
 
 .loom-monitoring-outlet {
   position: relative;
+}
+
+.loom-monitoring-content,
+.loom-monitoring-content input,
+.loom-monitoring-content select,
+.loom-monitoring-content button {
+  font-family: 'Barlow', 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;
+}
+
+.loom-monitoring-content input,
+.loom-monitoring-content select {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.loom-monitoring-content input[type='date'] {
+  color: #314b5c;
+  font-weight: 650;
+}
+
+.loom-monitoring-content input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.62;
+}
+
+/* Loom register: light industrial data table, optimized for quick floor checks. */
+.loom-table-panel {
+  overflow: hidden;
+  border: 1px solid #d8e2e8;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(16 42 67 / 4%);
+}
+
+.loom-table-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #e7edf1;
+  padding: 15px 18px 13px;
+  background: #fff;
+}
+
+.loom-table-kicker {
+  display: block;
+  color: #203747;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.loom-table-caption p {
+  margin: 3px 0 0;
+  color: #718797;
+  font-size: 12px;
+}
+
+.loom-table-row-count {
+  flex: 0 0 auto;
+  border: 1px solid #d8e2e8;
+  border-radius: 999px;
+  background: #f7fafb;
+  color: #527084;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.loom-table-scroll {
+  overflow-x: auto;
+}
+
+.loom-monitoring-table {
+  width: 100%;
+  min-width: 1460px;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: #314b5c;
+  font-size: 12px;
+}
+
+.loom-monitoring-table thead {
+  background: #f4f7f9;
+}
+
+.loom-monitoring-table th {
+  height: 42px;
+  border-bottom: 1px solid #d8e2e8;
+  color: #527084;
+  cursor: pointer;
+  padding: 0 12px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.loom-monitoring-table th:first-child,
+.loom-monitoring-table th:nth-child(2) {
+  text-align: left;
+}
+
+.loom-monitoring-table th:hover {
+  background: #eaf1f3;
+  color: #203747;
+}
+
+.loom-sort-icon {
+  display: inline-block;
+  margin-left: 4px;
+  color: #9aadb9;
+  vertical-align: -2px;
+}
+
+.loom-sort-icon.is-active {
+  color: #246b68;
+}
+
+.loom-monitoring-row {
+  cursor: pointer;
+  background: #fff;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.loom-monitoring-row:nth-child(even) {
+  background: #fbfcfd;
+}
+
+.loom-monitoring-row:hover {
+  background: #f1f8f6;
+  box-shadow: inset 3px 0 0 #70b5a4;
+}
+
+.loom-monitoring-table td {
+  border-bottom: 1px solid #edf2f5;
+  padding: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.loom-monitoring-row:last-child td {
+  border-bottom: 0;
+}
+
+.loom-machine-column,
+.loom-article-cell {
+  text-align: left !important;
+}
+
+.loom-machine-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.loom-machine-status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d16b5d;
+  box-shadow: 0 0 0 3px #fcefed;
+}
+
+.loom-machine-status.is-running {
+  background: #3b9a84;
+  box-shadow: 0 0 0 3px #e8f6f1;
+}
+
+.loom-machine-status.is-offline {
+  background: #94a3ad;
+  box-shadow: 0 0 0 3px #f0f3f5;
+}
+
+.loom-machine-number {
+  color: #102a43;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.loom-article-cell {
+  max-width: 170px;
+  overflow: hidden;
+  color: #314b5c;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
+.loom-number-cell {
+  color: #314b5c;
+  font-weight: 700;
+  text-align: center;
+}
+
+.loom-date-cell {
+  color: #718797;
+  font-size: 11px;
+}
+
+.loom-shift-cell span {
+  display: inline-flex;
+  min-width: 25px;
+  justify-content: center;
+  border: 1px solid #d8e2e8;
+  border-radius: 4px;
+  background: #f7fafb;
+  color: #527084;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.loom-picks-cell { color: #5e6fa7; }
+.loom-meters-cell { color: #a56c22; }
+.loom-rpm-cell { color: #246b68; }
+
+.loom-efficiency-chip,
+.loom-stops-chip {
+  display: inline-flex;
+  min-width: 52px;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.loom-efficiency-chip.good,
+.loom-stops-chip.good { border-color: #b9dfd3; background: #eef9f5; color: #246b68; }
+.loom-efficiency-chip.watch,
+.loom-stops-chip.watch { border-color: #ead5a9; background: #fff9ed; color: #9a6a22; }
+.loom-efficiency-chip.low,
+.loom-stops-chip.high { border-color: #efc5be; background: #fff4f2; color: #b54f43; }
+
+.loom-stop-cell {
+  min-width: 122px;
+  text-align: center;
+}
+
+.loom-stop-count {
+  color: #203747;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.loom-stop-duration {
+  margin-left: 5px;
+  color: #718797;
+  font-size: 10px;
+}
+
+.loom-stop-cmpx {
+  display: block;
+  margin-top: 3px;
+  color: #718797;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.loom-stop-filling .loom-stop-count { color: #b54f43; }
+.loom-stop-warp .loom-stop-count { color: #7762a2; }
+.loom-stop-other .loom-stop-count { color: #a56c22; }
+
+.loom-empty-cell {
+  padding: 44px 20px !important;
+  color: #718797;
+  font-size: 13px;
+  text-align: center !important;
+}
+
+@media (max-width: 760px) {
+  .loom-table-caption {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .dashboard-loading-overlay {
@@ -929,5 +1218,250 @@ button:active {
   .analytics-page-intro {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+/* SaaS light theme: white surfaces, pale blue workspace, and a calm blue primary. */
+.dashboard-shell {
+  background: #f5f9ff;
+  color: #1f3b5b;
+}
+
+.dashboard-sidebar {
+  background: #fff;
+  border-color: #e1ebf6;
+  color: #3e5873;
+  box-shadow: 4px 0 18px rgb(44 96 150 / 4%);
+}
+
+.dashboard-brand,
+.dashboard-user {
+  border-color: #e1ebf6;
+}
+
+.dashboard-brand h1 {
+  color: #16395e;
+}
+
+.dashboard-brand p,
+.dashboard-user p {
+  color: #7890a8;
+}
+
+.dashboard-brand-mark {
+  border: 1px solid #cfe3fa;
+  background: #eaf4ff;
+  color: #2873b8;
+}
+
+.dashboard-sidebar nav > ul > li > div.bg-blue-700 {
+  background: #e5f1ff;
+  color: #1f69aa;
+  box-shadow: inset 3px 0 0 #4d96d1;
+}
+
+.dashboard-sidebar nav > ul > li > div.bg-blue-50 {
+  background: #f2f7fd;
+  color: #2f6d9f;
+}
+
+.dashboard-sidebar nav > ul > li > div.text-gray-700 {
+  color: #607994;
+}
+
+.dashboard-sidebar nav > ul > li > div.text-gray-700:hover {
+  background: #f1f7fd;
+  color: #236aa7;
+}
+
+.dashboard-sidebar nav ul ul {
+  border-color: #d5e7f9;
+}
+
+.dashboard-sidebar nav ul ul button {
+  color: #6a829c;
+}
+
+.dashboard-sidebar nav ul ul button.bg-blue-600 {
+  background: #dceeff;
+  color: #1f69aa;
+  box-shadow: none;
+}
+
+.dashboard-sidebar nav ul ul button:not(.bg-blue-600):hover {
+  background: #f0f7ff;
+  color: #1f69aa;
+}
+
+.dashboard-user [data-testid="logout-button"] {
+  color: #cf6b72;
+}
+
+.dashboard-user [data-testid="logout-button"]:hover {
+  background: #fff3f4;
+}
+
+.dashboard-main {
+  background: #f5f9ff;
+}
+
+.dashboard-page-heading {
+  border-color: #e1ebf6;
+}
+
+.dashboard-page-heading h2,
+.analytics-page-intro h3 {
+  color: #16395e;
+}
+
+.dashboard-eyebrow,
+.analytics-page {
+  color: #607994;
+}
+
+.dashboard-live-status {
+  border-color: #cfe3fa;
+  background: #edf6ff;
+  color: #2873b8;
+}
+
+.dashboard-live-status span {
+  background: #4d96d1;
+}
+
+.dashboard-content > div,
+.dashboard-content .analytics-panel,
+.dashboard-content .analytics-page > .bg-white,
+.dashboard-content .bg-white {
+  border-color: #e1ebf6;
+  box-shadow: 0 4px 14px rgb(44 96 150 / 5%);
+}
+
+.dashboard-content .analytics-panel,
+.dashboard-content .bg-white,
+.loom-table-panel {
+  background: #fff;
+}
+
+.analytics-record-count,
+.loom-table-row-count {
+  border-color: #d8e8f8;
+  background: #f5f9ff;
+  color: #5f7c99;
+}
+
+.analytics-page input,
+.analytics-page select {
+  border-color: #d5e4f3;
+  background: #fff;
+  color: #294967;
+}
+
+.analytics-page input:focus,
+.analytics-page select:focus {
+  border-color: #6ba6d6;
+  outline-color: rgb(78 150 209 / 18%);
+}
+
+.analytics-page thead,
+.loom-monitoring-table thead {
+  background: #f4f8fd;
+}
+
+.loom-table-panel {
+  border-color: #d9e7f5;
+  box-shadow: 0 4px 14px rgb(44 96 150 / 5%);
+}
+
+.loom-table-caption {
+  border-color: #e5eef8;
+}
+
+.loom-table-kicker,
+.loom-machine-number {
+  color: #16395e;
+}
+
+.loom-table-caption p,
+.loom-date-cell,
+.loom-stop-duration,
+.loom-stop-cmpx {
+  color: #7890a8;
+}
+
+.loom-monitoring-table th {
+  border-color: #d9e7f5;
+  color: #5d7895;
+}
+
+.loom-monitoring-table th:hover {
+  background: #eaf4ff;
+  color: #236aa7;
+}
+
+.loom-sort-icon.is-active {
+  color: #2873b8;
+}
+
+.loom-monitoring-row:nth-child(even) {
+  background: #fcfdff;
+}
+
+.loom-monitoring-row:hover {
+  background: #f1f8ff;
+  box-shadow: inset 3px 0 0 #6ba6d6;
+}
+
+.loom-monitoring-table td {
+  border-color: #edf3f9;
+}
+
+.loom-shift-cell span {
+  border-color: #d8e8f8;
+  background: #f5f9ff;
+  color: #5d7895;
+}
+
+.loom-rpm-cell {
+  color: #2873b8;
+}
+
+.production-analytics .production-filter-panel {
+  border-top-color: #a9d1f2;
+}
+
+.production-export-button,
+.production-apply-button {
+  border-color: #327fbe;
+  background: #327fbe;
+}
+
+.production-export-button:hover,
+.production-apply-button:hover {
+  background: #286da5;
+}
+
+.production-reset-button:hover {
+  background: #f1f7fd;
+}
+
+.dashboard-loading-spinner {
+  border-color: #d9ebfb;
+  border-top-color: #4d96d1;
+}
+
+.dashboard-retry-button {
+  border-color: #327fbe;
+  background: #327fbe;
+}
+
+.dashboard-retry-button:hover {
+  background: #286da5;
+}
+
+@media (max-width: 760px) {
+  .dashboard-sidebar nav ul ul {
+    border-color: #d5e7f9;
+    background: #fff;
   }
 }

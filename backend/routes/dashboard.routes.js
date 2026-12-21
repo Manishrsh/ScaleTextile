@@ -3,8 +3,8 @@ const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
 const Alert = require('../models/Alert.model');
 const Loom = require('../models/Loom.model');
-const rawDataService = require('../services/rawDataService');
 const operationalReadModelService = require('../services/operationalReadModelService');
+const reportAnalyticsService = require('../services/reportAnalyticsService');
 
 router.use(authenticateUser);
 
@@ -22,18 +22,19 @@ router.get('/overview', async (req, res) => {
       currentLooms = [];
     }
 
-    let [dbLooms, longStopsRaw, airconInfo, alerts] = await Promise.all([
+    let [dbLooms, longStopsRaw, airconInfo, alerts, freshness] = await Promise.all([
       factoryId
         ? Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id')
         : Promise.resolve([]),
-      rawDataService.getLongStopsData(),
-      operationalReadModelService.getCurrentAirconData().catch(() => rawDataService.getAirconData()),
+      reportAnalyticsService.getLongStopSummaryRows(),
+      operationalReadModelService.getCurrentAirconData(),
       factoryId
         ? Alert.find({ factory_id: factoryId, is_resolved: false })
             .sort({ created_at: -1 })
             .limit(10)
             .populate('loom_id compressor_id')
         : Promise.resolve([]),
+      reportAnalyticsService.getFreshness().catch(() => null),
     ]);
 
     const loomMap = factoryId && dbLooms.length
@@ -184,7 +185,8 @@ router.get('/overview', async (req, res) => {
         message: a.message,
         created_at: a.created_at,
         loom: a.loom || a.loom_id?.loom_number
-      }))
+      })),
+      data_freshness: freshness
     });
   } catch (error) {
     console.error('Dashboard overview error:', error);
@@ -207,7 +209,7 @@ router.get('/comparison', async (req, res) => {
     try {
       pastLooms = await operationalReadModelService.getPerformanceRows({ date: yesterday });
     } catch (error) {
-      pastLooms = await rawDataService.getParsedShifts({ date: yesterday, use_shift_summary: true });
+      pastLooms = [];
     }
 
     const todayPicks = currentLooms.reduce((sum, log) => sum + (log.picks || 0), 0);
@@ -223,6 +225,7 @@ router.get('/comparison', async (req, res) => {
       ? pastLooms.reduce((sum, log) => sum + (log.efficiency || 0), 0) / pastLooms.length
       : 0;
 
+    const freshness = await reportAnalyticsService.getFreshness().catch(() => null);
     res.json({
       today: {
         picks: todayPicks,
@@ -238,7 +241,8 @@ router.get('/comparison', async (req, res) => {
         picks: todayPicks - yesterdayPicks,
         meters: Math.round((todayMeters - yesterdayMeters) * 10) / 10,
         efficiency: Math.round((todayEfficiency - yesterdayEfficiency) * 100) / 100
-      }
+      },
+      data_freshness: freshness
     });
   } catch (error) {
     console.error('Comparison error:', error);
@@ -285,7 +289,7 @@ router.get('/live', async (req, res) => {
       };
     });
 
-    res.json({ looms: loomData });
+    res.json({ looms: loomData, data_freshness: await reportAnalyticsService.getFreshness().catch(() => null) });
   } catch (error) {
     console.error('Live data error:', error);
     res.status(500).json({ error: 'Failed to fetch live data' });

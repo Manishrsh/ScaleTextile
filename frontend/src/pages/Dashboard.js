@@ -6,7 +6,7 @@ import {
   House, Factory, Lightning, Drop, Wind, ChartBar,
   Package, Users, FileText, Gear, SignOut, Bell,
   Target, Warning, AcornIcon, CaretDown, CaretRight, Cpu, Stack,
-  Table, SquaresFour, TextT, Clock, ShieldCheck
+  Table, SquaresFour, TextT, Clock, ShieldCheck, CaretUp
 } from '@phosphor-icons/react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -968,8 +968,8 @@ function LoomMonitoring({ data }) {
   
   // View mode switcher: 'cards' (Modern UI) | 'table' (Control Room Table)
   const [viewMode, setViewMode] = React.useState('cards');
-  // Fixed project number font: Barlow Condensed
-  const numberFont = 'font-barlow';
+  // Use a stable monospaced font for machine counters and KPI numbers.
+  const numberFont = 'font-roboto-mono';
 
   const [loomsList, setLoomsList] = React.useState(data.looms || []);
   const [hasFetched, setHasFetched] = React.useState(false);
@@ -1050,8 +1050,16 @@ function LoomMonitoring({ data }) {
   };
 
   const getSortIcon = (key) => {
-    if (sortConfig.key !== key) return <span className="text-gray-500 opacity-30 ml-1">↕</span>;
-    return sortConfig.direction === 'asc' ? <span className="text-white ml-1">↑</span> : <span className="text-white ml-1">↓</span>;
+    const isActive = sortConfig.key === key;
+    const SortIcon = isActive && sortConfig.direction === 'asc' ? CaretUp : CaretDown;
+    return (
+      <SortIcon
+        size={12}
+        weight={isActive ? 'bold' : 'regular'}
+        className={`loom-sort-icon${isActive ? ' is-active' : ''}`}
+        aria-hidden="true"
+      />
+    );
   };
 
   const looms = React.useMemo(
@@ -1222,9 +1230,12 @@ function LoomMonitoring({ data }) {
 
       if (appliedFilters.loomGroup && appliedFilters.loomGroup !== 'all') {
         const groupVal = appliedFilters.loomGroup;
-        const matchesName = loom.loom_group === groupVal;
-        const groupObj = loomGroups.find(g => g._id === groupVal || g.name === groupVal);
-        const matchesObj = groupObj && (loom.loom_group === groupObj.name || groupObj.looms?.some(l => (l._id === loom._id || l === loom._id || l.loom_number === loom.loom_number)));
+        const groupObj = loomGroups.find(g => String(g._id) === String(groupVal) || g.name === groupVal);
+        const matchesName = loom.loom_group === groupVal || loom.loom_group === groupObj?.name;
+        const matchesObj = groupObj?.looms?.some((groupLoom) => (
+          String(groupLoom?._id ?? groupLoom) === String(loom._id)
+          || groupLoom?.loom_number === loom.loom_number
+        ));
         if (!matchesName && !matchesObj) return false;
       }
 
@@ -1666,77 +1677,92 @@ function LoomMonitoring({ data }) {
         </div>
       ) : (
         /* CONTROL ROOM TABLE VIEW */
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead className="sticky top-0 bg-slate-900 text-white text-xs">
+        <div className="loom-table-panel">
+          <div className="loom-table-caption">
+            <div>
+              <span className="loom-table-kicker">Machine register</span>
+              <p>Live production counters by loom. Select a row to inspect the machine timeline.</p>
+            </div>
+            <span className="loom-table-row-count">{filteredLooms.length} machines</span>
+          </div>
+          <div className="loom-table-scroll">
+            <table className="loom-monitoring-table">
+              <thead>
                 <tr>
-                  <th onClick={() => requestSort('loom_number')} className="px-3 py-2.5 text-left font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Machine {getSortIcon('loom_number')}</th>
-                  <th onClick={() => requestSort('article')} className="px-3 py-2.5 text-left font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Article {getSortIcon('article')}</th>
-                  <th onClick={() => requestSort('pickRate')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Pick (PPM) {getSortIcon('pickRate')}</th>
-                  <th onClick={() => requestSort('efficiency')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Efficiency % {getSortIcon('efficiency')}</th>
-                  <th onClick={() => requestSort('runTime')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Run Time {getSortIcon('runTime')}</th>
-                  <th onClick={() => requestSort('date')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Date {getSortIcon('date')}</th>
-                  <th onClick={() => requestSort('shift')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Shift {getSortIcon('shift')}</th>
-                  <th onClick={() => requestSort('totalPicks')} className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Picks {getSortIcon('totalPicks')}</th>
-                  <th onClick={() => requestSort('fabricLength')} className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Fabric Length (m) {getSortIcon('fabricLength')}</th>
-                  <th onClick={() => requestSort('totalStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Total Stops {getSortIcon('totalStops')}</th>
-                  <th onClick={() => requestSort('fillingStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Filling (Count / Dur / CMPX) {getSortIcon('fillingStops')}</th>
-                  <th onClick={() => requestSort('warpStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Warp (Count / Dur / CMPX) {getSortIcon('warpStops')}</th>
-                  <th onClick={() => requestSort('otherStops')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Other (Count / Dur / CMPX) {getSortIcon('otherStops')}</th>
-                  <th onClick={() => requestSort('starts')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Starts {getSortIcon('starts')}</th>
-                  <th onClick={() => requestSort('rpm')} className="px-3 py-2.5 text-center font-bold whitespace-nowrap cursor-pointer hover:bg-slate-800">Speed (RPM) {getSortIcon('rpm')}</th>
+                  <th onClick={() => requestSort('loom_number')} aria-sort={sortConfig.key === 'loom_number' ? sortConfig.direction : 'none'}>Machine {getSortIcon('loom_number')}</th>
+                  <th onClick={() => requestSort('article')} aria-sort={sortConfig.key === 'article' ? sortConfig.direction : 'none'}>Article {getSortIcon('article')}</th>
+                  <th onClick={() => requestSort('pickRate')} aria-sort={sortConfig.key === 'pickRate' ? sortConfig.direction : 'none'}>Pick rate {getSortIcon('pickRate')}</th>
+                  <th onClick={() => requestSort('efficiency')} aria-sort={sortConfig.key === 'efficiency' ? sortConfig.direction : 'none'}>Efficiency {getSortIcon('efficiency')}</th>
+                  <th onClick={() => requestSort('runTime')} aria-sort={sortConfig.key === 'runTime' ? sortConfig.direction : 'none'}>Run time {getSortIcon('runTime')}</th>
+                  <th onClick={() => requestSort('date')} aria-sort={sortConfig.key === 'date' ? sortConfig.direction : 'none'}>Date {getSortIcon('date')}</th>
+                  <th onClick={() => requestSort('shift')} aria-sort={sortConfig.key === 'shift' ? sortConfig.direction : 'none'}>Shift {getSortIcon('shift')}</th>
+                  <th onClick={() => requestSort('totalPicks')} aria-sort={sortConfig.key === 'totalPicks' ? sortConfig.direction : 'none'}>Total picks {getSortIcon('totalPicks')}</th>
+                  <th onClick={() => requestSort('fabricLength')} aria-sort={sortConfig.key === 'fabricLength' ? sortConfig.direction : 'none'}>Fabric m {getSortIcon('fabricLength')}</th>
+                  <th onClick={() => requestSort('totalStops')} aria-sort={sortConfig.key === 'totalStops' ? sortConfig.direction : 'none'}>Stops {getSortIcon('totalStops')}</th>
+                  <th onClick={() => requestSort('fillingStops')} aria-sort={sortConfig.key === 'fillingStops' ? sortConfig.direction : 'none'}>Filling {getSortIcon('fillingStops')}</th>
+                  <th onClick={() => requestSort('warpStops')} aria-sort={sortConfig.key === 'warpStops' ? sortConfig.direction : 'none'}>Warp {getSortIcon('warpStops')}</th>
+                  <th onClick={() => requestSort('otherStops')} aria-sort={sortConfig.key === 'otherStops' ? sortConfig.direction : 'none'}>Other {getSortIcon('otherStops')}</th>
+                  <th onClick={() => requestSort('starts')} aria-sort={sortConfig.key === 'starts' ? sortConfig.direction : 'none'}>Starts {getSortIcon('starts')}</th>
+                  <th onClick={() => requestSort('rpm')} aria-sort={sortConfig.key === 'rpm' ? sortConfig.direction : 'none'}>Speed / RPM {getSortIcon('rpm')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody>
                 {filteredLooms.map(loom => {
                   const stats = getStatsForLoom(loom);
-                  const effColor = stats.efficiency > 95 ? 'bg-emerald-100 text-emerald-900' : stats.efficiency >= 90 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-900';
-                  const stopsColor = stats.totalStops <= 2 ? 'bg-emerald-100 text-emerald-900' : stats.totalStops <= 5 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-900';
+                  const isRunning = loom.status === 'running' || stats.rpm > 0;
+                  const isOffline = loom.status === 'offline';
+                  const effColor = stats.efficiency > 95 ? 'good' : stats.efficiency >= 90 ? 'watch' : 'low';
+                  const stopsColor = stats.totalStops <= 2 ? 'good' : stats.totalStops <= 5 ? 'watch' : 'high';
                   
                   return (
                     <tr
                       key={loom._id || loom.loom_number}
                       onClick={() => handleRowClick(loom)}
-                      className="hover:bg-blue-50 cursor-pointer transition-colors text-xs"
+                      className="loom-monitoring-row"
                     >
-                      <td className={`px-3 py-2 font-bold ${numberFont} text-slate-800`}>{loom.loom_number}</td>
-                      <td className="px-3 py-2 text-slate-700 font-medium">{stats.article}</td>
-                      <td className={`px-3 py-2 text-center font-bold ${numberFont}`}>{stats.pickRate}</td>
-                      <td className={`px-3 py-2 text-center font-bold ${numberFont} ${effColor}`}>
-                        {stats.efficiency.toFixed(1)}%
+                      <td className="loom-machine-column">
+                        <div className="loom-machine-cell">
+                          <span className={`loom-machine-status${isRunning ? ' is-running' : isOffline ? ' is-offline' : ' is-stopped'}`} aria-hidden="true" />
+                          <span className={`loom-machine-number ${numberFont}`}>{loom.loom_number}</span>
+                        </div>
                       </td>
-                      <td className={`px-3 py-2 text-center ${numberFont}`}>{stats.runTime.hours}h {String(stats.runTime.minutes).padStart(2, '0')}m</td>
-                      <td className="px-3 py-2 text-center text-slate-600">{stats.date}</td>
-                      <td className="px-3 py-2 text-center font-bold text-slate-800">{stats.shift}</td>
-                      <td className={`px-3 py-2 text-right font-bold ${numberFont} text-purple-700`}>{stats.totalPicks.toLocaleString()}</td>
-                      <td className={`px-3 py-2 text-right font-bold ${numberFont} text-amber-700`}>{stats.fabricLength} m</td>
-                      <td className={`px-3 py-2 text-center font-bold ${numberFont} ${stopsColor}`}>
-                        {stats.totalStops}
+                      <td className="loom-article-cell">{stats.article}</td>
+                      <td className={`loom-number-cell ${numberFont}`}>{stats.pickRate}</td>
+                      <td className="loom-number-cell"><span className={`loom-efficiency-chip ${effColor} ${numberFont}`}>{stats.efficiency.toFixed(1)}%</span>
+                      </td>
+                      <td className={`loom-number-cell ${numberFont}`}>{stats.runTime.hours}h {String(stats.runTime.minutes).padStart(2, '0')}m</td>
+                      <td className="loom-date-cell">{stats.date}</td>
+                      <td className="loom-shift-cell"><span>{stats.shift}</span></td>
+                      <td className={`loom-number-cell loom-picks-cell ${numberFont}`}>{stats.totalPicks.toLocaleString()}</td>
+                      <td className={`loom-number-cell loom-meters-cell ${numberFont}`}>{stats.fabricLength} m</td>
+                      <td className="loom-number-cell"><span className={`loom-stops-chip ${stopsColor} ${numberFont}`}>{stats.totalStops}</span>
                       </td>
                       {/* Filling details */}
-                      <td className={`px-3 py-2 text-center ${numberFont}`}>
-                        <span className="font-bold text-rose-700">{stats.fillingStops}</span>
-                        {stats.fillingtime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.fillingtime)})</span>}
-                        {stats.fillingcmpx > 0 && <span className="text-rose-600 text-[10px] ml-1 font-bold">⚡{stats.fillingcmpx}</span>}
+                      <td className="loom-stop-cell loom-stop-filling">
+                        <span className={`loom-stop-count ${numberFont}`}>{stats.fillingStops}</span>
+                        <span className="loom-stop-duration">{formatDuration(stats.fillingtime)}</span>
+                        {stats.fillingcmpx > 0 && <span className="loom-stop-cmpx">CMPX {stats.fillingcmpx}</span>}
                       </td>
                       {/* Warp details */}
-                      <td className={`px-3 py-2 text-center ${numberFont}`}>
-                        <span className="font-bold text-purple-700">{stats.warpStops}</span>
-                        {stats.warptime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.warptime)})</span>}
-                        {stats.warpcmpx > 0 && <span className="text-purple-600 text-[10px] ml-1 font-bold">⚡{stats.warpcmpx}</span>}
+                      <td className="loom-stop-cell loom-stop-warp">
+                        <span className={`loom-stop-count ${numberFont}`}>{stats.warpStops}</span>
+                        <span className="loom-stop-duration">{formatDuration(stats.warptime)}</span>
+                        {stats.warpcmpx > 0 && <span className="loom-stop-cmpx">CMPX {stats.warpcmpx}</span>}
                       </td>
                       {/* Other details */}
-                      <td className={`px-3 py-2 text-center ${numberFont}`}>
-                        <span className="font-bold text-amber-700">{stats.otherStops}</span>
-                        {stats.othertime > 0 && <span className="text-slate-500 text-[10px] ml-1">({formatDuration(stats.othertime)})</span>}
-                        {stats.othercmpx > 0 && <span className="text-amber-600 text-[10px] ml-1 font-bold">⚡{stats.othercmpx}</span>}
+                      <td className="loom-stop-cell loom-stop-other">
+                        <span className={`loom-stop-count ${numberFont}`}>{stats.otherStops}</span>
+                        <span className="loom-stop-duration">{formatDuration(stats.othertime)}</span>
+                        {stats.othercmpx > 0 && <span className="loom-stop-cmpx">CMPX {stats.othercmpx}</span>}
                       </td>
-                      <td className={`px-3 py-2 text-center ${numberFont}`}>{stats.starts}</td>
-                      <td className={`px-3 py-2 text-center font-bold ${numberFont} text-blue-700`}>{Math.round(stats.rpm)}</td>
+                      <td className={`loom-number-cell ${numberFont}`}>{stats.starts}</td>
+                      <td className={`loom-number-cell loom-rpm-cell ${numberFont}`}>{Math.round(stats.rpm)}</td>
                     </tr>
                   );
                 })}
+                {filteredLooms.length === 0 && (
+                  <tr><td className="loom-empty-cell" colSpan="15">No loom records match the selected filters.</td></tr>
+                )}
               </tbody>
             </table>
           </div>

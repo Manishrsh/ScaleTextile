@@ -51,7 +51,7 @@ router.get('/assignments', async (req, res) => {
   try {
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
-    res.json(jsonSafe({ assignments: await getAssignments({ factoryId, date: req.query.date, shiftId: req.query.shift_id, groupId: req.query.group_id, weaverId: req.query.weaver_id, includeInactive: req.query.include_inactive === 'true', startDate: req.query.start_date, endDate: req.query.end_date, page: req.query.page, limit: req.query.limit }) }));
+    res.json(jsonSafe({ assignments: await getAssignments({ factoryId, date: req.query.date, shiftKey: req.query.shift_key || req.query.shift_id, machineKey: req.query.machine_key, weaverId: req.query.weaver_id, includeInactive: req.query.include_inactive === 'true', startDate: req.query.start_date, endDate: req.query.end_date, page: req.query.page, limit: req.query.limit }) }));
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message || 'Failed to fetch assignments' });
   }
@@ -65,8 +65,10 @@ router.post('/assignments', checkRole(), async (req, res) => {
     const result = await createAssignments({
       factoryId,
       groupId: req.body.loom_group_id ?? req.body.group_id,
+      machineKeys: Array.isArray(req.body.machine_keys) ? req.body.machine_keys : (req.body.machine_key ? [req.body.machine_key] : []),
       weaverIds,
       shiftId: req.body.shift_id,
+      shiftKey: req.body.shift_key,
       assignmentDate: req.body.assignment_date,
       assignedAt: req.body.assigned_at,
       isActive: req.body.is_active,
