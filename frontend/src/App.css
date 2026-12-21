@@ -1201,13 +1201,15 @@ button:active {
 }
 
 .production-analytics .production-metric-grid {
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .production-analytics .production-metric-card {
+  min-height: 112px;
   border-top-width: 2px;
   border-radius: 10px;
-  padding: 14px;
+  padding: 16px;
 }
 
 .production-analytics .production-metric-label,
