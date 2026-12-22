@@ -11,7 +11,7 @@ const reports = [
   { id: 'long-stops', name: 'Long Stops Report', endpoint: '/api/reports/long-stops' },
   { id: 'employee', name: 'Employee Report', endpoint: '/api/reports/employee' },
   { id: 'power', name: 'Power Report', endpoint: '/api/reports/power' },
-  { id: 'article-production', name: 'Article Production & Client Readiness', endpoint: '/api/reports/article-production' },
+  { id: 'article-production', name: 'Article Production Summary', endpoint: '/api/reports/article-production' },
   { id: 'daily', name: 'Daily Production Summary', endpoint: '/api/reports/daily' },
   { id: 'weekly', name: 'Weekly Production Summary', endpoint: '/api/reports/weekly' },
   { id: 'monthly', name: 'Monthly Production Summary', endpoint: '/api/reports/monthly' }
