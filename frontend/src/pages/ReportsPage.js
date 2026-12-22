@@ -17,8 +17,8 @@ const reports = [
   { id: 'monthly', name: 'Monthly Production Summary', endpoint: '/api/reports/monthly' }
 ];
 
-function ReportsPage() {
-  const [activeReport, setActiveReport] = useState('article-production');
+function ReportsPage({ initialReport = 'article-production', fixedReport = false }) {
+  const [activeReport, setActiveReport] = useState(initialReport);
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState({
@@ -26,10 +26,15 @@ function ReportsPage() {
     end_date: new Date().toISOString().split('T')[0]
   });
   const [appliedFilters, setAppliedFilters] = useState({
-    report: 'article-production',
+    report: initialReport,
     start_date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     end_date: new Date().toISOString().split('T')[0]
   });
+
+  useEffect(() => {
+    setActiveReport(initialReport);
+    setAppliedFilters((current) => ({ ...current, report: initialReport }));
+  }, [initialReport]);
 
   const generateReport = useCallback(async () => {
     setLoading(true);
@@ -142,8 +147,10 @@ function ReportsPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Report Type</label>
             <select
               value={activeReport}
-            onChange={(e) => setActiveReport(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 font-medium text-sm"
+              onChange={(e) => setActiveReport(e.target.value)}
+              disabled={fixedReport}
+              aria-label="Report type"
+              className="w-full rounded-md border border-gray-300 px-4 py-2 text-sm font-medium focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50 disabled:text-slate-700"
             >
               {reports.map(report => (
                 <option key={report.id} value={report.id}>{report.name}</option>

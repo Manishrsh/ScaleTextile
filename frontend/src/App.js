@@ -42,9 +42,9 @@ function DashboardDataRoute({ component: Component }) {
   return <Component data={data} loading={loading} />;
 }
 
-function ReportRoute({ component: Component }) {
+function ReportRoute({ component: Component, initialReport, fixedReport = false }) {
   const { data, loading } = useOutletContext();
-  return <Component data={data} loading={loading} />;
+  return <Component data={data} loading={loading} initialReport={initialReport} fixedReport={fixedReport} />;
 }
 
 function SettingsTabRoute({ tab }) {
@@ -97,7 +97,11 @@ function AppRouter() {
           <Route path="/transactions/weaver-assignment" element={<WeaverAssignmentScreen />} />
           <Route path="/transactions/attendance" element={<TransactionsPage />} />
 
-          <Route path="/reports" element={<ReportRoute component={ReportsPage} />} />
+          <Route path="/reports" element={<ReportRoute component={ReportsPage} initialReport="article-production" />} />
+          <Route path="/reports/article-production" element={<ReportRoute component={ReportsPage} initialReport="article-production" fixedReport />} />
+          <Route path="/reports/daily-production" element={<ReportRoute component={ReportsPage} initialReport="daily" fixedReport />} />
+          <Route path="/reports/weekly-production" element={<ReportRoute component={ReportsPage} initialReport="weekly" fixedReport />} />
+          <Route path="/reports/monthly-production" element={<ReportRoute component={ReportsPage} initialReport="monthly" fixedReport />} />
           <Route path="/reports/production" element={<ReportRoute component={ProductionMonitoringReport} />} />
           <Route path="/reports/weaver-efficiency" element={<ReportRoute component={WeaverEfficiencyReport} />} />
           <Route path="/reports/shift-production" element={<ReportRoute component={ShiftProductionReport} />} />
