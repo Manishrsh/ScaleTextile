@@ -319,6 +319,73 @@ router.get('/employee', async (req, res) => {
   }
 });
 
+// Article production report for client-facing production summaries.
+router.get('/article-production', async (req, res) => {
+  try {
+    const { date, start_date, end_date, shift = 'all' } = req.query;
+    const startDate = start_date || date;
+    const endDate = end_date || date;
+    if (!isValidISODate(startDate) || !isValidISODate(endDate) || startDate > endDate) {
+      return res.status(400).json({ error: 'Provide a valid date range with From Date on or before To Date' });
+    }
+
+    const rows = await reportAnalyticsService.getDailySummaryRows({
+      date,
+      startDate,
+      endDate,
+      shift,
+    });
+    const articles = new Map();
+
+    rows.forEach((row) => {
+      const article = String(row.article || '').trim() || 'Unspecified article';
+      const summary = articles.get(article) || {
+        article,
+        total_picks: 0,
+        total_meters: 0,
+        total_stops: 0,
+        efficiencies: [],
+        looms: new Set(),
+        shifts: new Set(),
+      };
+      summary.total_picks += Number(row.picks) || 0;
+      summary.total_meters += Number(row.meters) || 0;
+      summary.total_stops += Number(row.stops) || 0;
+      if (Number(row.efficiency) > 0) summary.efficiencies.push(Number(row.efficiency));
+      summary.looms.add(row.machine);
+      if (row.shift) summary.shifts.add(row.shift);
+      articles.set(article, summary);
+    });
+
+    const articleReport = [...articles.values()].map((summary) => {
+      const avgEfficiency = summary.efficiencies.length
+        ? summary.efficiencies.reduce((total, value) => total + value, 0) / summary.efficiencies.length
+        : 0;
+      return {
+        article: summary.article,
+        total_picks: Math.round(summary.total_picks),
+        total_meters: Math.round(summary.total_meters * 10) / 10,
+        total_stops: Math.round(summary.total_stops),
+        avg_efficiency: Math.round(avgEfficiency * 10) / 10,
+        loom_count: summary.looms.size,
+        shifts: [...summary.shifts].sort(),
+      };
+    }).sort((a, b) => b.total_meters - a.total_meters || a.article.localeCompare(b.article));
+
+    return res.json({
+      article_production_report: articleReport,
+      start_date: startDate,
+      end_date: endDate,
+      shift: shift === 'all' ? 'all' : normalizeShift(shift),
+      source: 'public.daily_shift_summary',
+      data_freshness: await reportAnalyticsService.getFreshness().catch(() => null),
+    });
+  } catch (error) {
+    console.error('Article production report error:', error);
+    return res.status(500).json({ error: 'Failed to generate article production report' });
+  }
+});
+
 // Power report
 router.get('/power', async (req, res) => {
   try {

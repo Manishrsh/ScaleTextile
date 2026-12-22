@@ -30,6 +30,7 @@ import WeaverAssignmentScreen from './pages/WeaverAssignmentScreen';
 import EmployeeManagementScreen from './pages/EmployeeManagementScreen';
 import RolePermissionScreen from './pages/RolePermissionScreen';
 import ProductionMonitoringReport from './pages/reports/ProductionMonitoringReport';
+import ReportsPage from './pages/ReportsPage';
 import WeaverEfficiencyReport from './pages/reports/WeaverEfficiencyReport';
 import ShiftProductionReport from './pages/reports/ShiftProductionReport';
 import MachinePerformanceReport from './pages/reports/MachinePerformanceReport';
@@ -96,7 +97,7 @@ function AppRouter() {
           <Route path="/transactions/weaver-assignment" element={<WeaverAssignmentScreen />} />
           <Route path="/transactions/attendance" element={<TransactionsPage />} />
 
-          <Route path="/reports" element={<ReportRoute component={ProductionMonitoringReport} />} />
+          <Route path="/reports" element={<ReportRoute component={ReportsPage} />} />
           <Route path="/reports/production" element={<ReportRoute component={ProductionMonitoringReport} />} />
           <Route path="/reports/weaver-efficiency" element={<ReportRoute component={WeaverEfficiencyReport} />} />
           <Route path="/reports/shift-production" element={<ReportRoute component={ShiftProductionReport} />} />

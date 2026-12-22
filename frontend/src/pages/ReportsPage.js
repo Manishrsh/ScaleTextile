@@ -3,9 +3,19 @@ import axios from 'axios';
 import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
+const reports = [
+  { id: 'machine', name: 'Machine Performance Report', endpoint: '/api/reports/machine' },
+  { id: 'production', name: 'Production Monitoring Report', endpoint: '/api/reports/production' },
+  { id: 'shift-production', name: 'Shift Production Report', endpoint: '/api/reports/shift-production' },
+  { id: 'weaver', name: 'Weaver Efficiency Report', endpoint: '/api/reports/weaver' },
+  { id: 'long-stops', name: 'Long Stops Report', endpoint: '/api/reports/long-stops' },
+  { id: 'employee', name: 'Employee Report', endpoint: '/api/reports/employee' },
+  { id: 'power', name: 'Power Report', endpoint: '/api/reports/power' },
+  { id: 'article-production', name: 'Article Production & Client Readiness', endpoint: '/api/reports/article-production' }
+];
 
 function ReportsPage() {
-  const [activeReport, setActiveReport] = useState('machine');
+  const [activeReport, setActiveReport] = useState('article-production');
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState({
@@ -13,20 +23,10 @@ function ReportsPage() {
     end_date: new Date().toISOString().split('T')[0]
   });
   const [appliedFilters, setAppliedFilters] = useState({
-    report: 'machine',
+    report: 'article-production',
     start_date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     end_date: new Date().toISOString().split('T')[0]
   });
-
-  const reports = [
-    { id: 'machine', name: 'Machine Performance Report', endpoint: '/api/reports/machine' },
-    { id: 'production', name: 'Production Monitoring Report', endpoint: '/api/reports/production' },
-    { id: 'shift-production', name: 'Shift Production Report', endpoint: '/api/reports/shift-production' },
-    { id: 'weaver', name: 'Weaver Efficiency Report', endpoint: '/api/reports/weaver' },
-    { id: 'long-stops', name: 'Long Stops Report', endpoint: '/api/reports/long-stops' },
-    { id: 'employee', name: 'Employee Report', endpoint: '/api/reports/employee' },
-    { id: 'power', name: 'Power Report', endpoint: '/api/reports/power' }
-  ];
 
   const generateReport = useCallback(async () => {
     setLoading(true);
@@ -61,7 +61,11 @@ function ReportsPage() {
     let headers = [];
     let rows = [];
 
-    if (appliedFilters.report === 'machine') {
+    if (appliedFilters.report === 'article-production') {
+      const list = reportData.article_production_report || [];
+      headers = ['Article', 'Fabric Produced (m)', 'Total Picks', 'Average Efficiency %', 'Looms Used', 'Shifts', 'Stops'];
+      rows = list.map(i => [i.article, i.total_meters, i.total_picks, `${i.avg_efficiency}%`, i.loom_count, (i.shifts || []).join('; '), i.total_stops]);
+    } else if (appliedFilters.report === 'machine') {
       const list = reportData.machine_report || [];
       headers = ['Loom Number', 'Article', 'Speed (RPM)', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Total Stops', 'Warp Stops', 'Filling Stops', 'Other Stops', 'Run (Hours)'];
       rows = list.map(i => [i.loom_number, i.article, i.speed, `${i.efficiency}%`, i.total_picks, i.total_meters, i.stops, i.warp_stops, i.filling_stops, i.other_stops, i.run_hours]);
@@ -85,7 +89,11 @@ function ReportsPage() {
 
     if (!rows.length) return alert('No data to export');
 
-    const csvContent = [headers, ...rows].map(e => e.map(cell => `"${cell}"`).join(',')).join('\n');
+    const csvContent = [headers, ...rows].map(row => row.map((cell) => {
+      const value = String(cell ?? '');
+      const safeValue = /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
+      return `"${safeValue.replace(/"/g, '""')}"`;
+    }).join(',')).join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -167,7 +175,9 @@ function ReportsPage() {
             <span className="text-xs text-gray-500 font-mono">
               {appliedFilters.report === 'weaver'
                 ? 'Efficiency Source: weaver_efficiency_summary · refreshes every 2 hours'
-                : 'Live Data Source: raw_data'}
+                : appliedFilters.report === 'article-production'
+                  ? 'Production Source: daily_shift_summary'
+                  : 'Live Data Source: raw_data'}
             </span>
           </div>
           <ReportContent type={appliedFilters.report} data={reportData} />
@@ -177,7 +187,83 @@ function ReportsPage() {
   );
 }
 
+function ArticleMetric({ label, value }) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+      <p className="mt-2 text-xl font-semibold tracking-tight text-slate-900">{value}</p>
+    </div>
+  );
+}
+
 function ReportContent({ type, data }) {
+  if (type === 'article-production') {
+    const report = data.article_production_report || [];
+    const totalMeters = report.reduce((sum, item) => sum + (Number(item.total_meters) || 0), 0);
+    const totalStops = report.reduce((sum, item) => sum + (Number(item.total_stops) || 0), 0);
+    const efficiencyRows = report.filter((item) => Number(item.avg_efficiency) > 0);
+    const averageEfficiency = efficiencyRows.length
+      ? efficiencyRows.reduce((sum, item) => sum + Number(item.avg_efficiency), 0) / efficiencyRows.length
+      : 0;
+
+    return (
+      <div className="flex flex-col gap-5">
+        <p className="max-w-3xl text-sm leading-relaxed text-slate-600">
+          A shareable production summary by fabric article. Use it to discuss actual output and production health;
+          customer orders, committed quantities, and delivery dates are not tracked in this report.
+        </p>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <ArticleMetric label="Articles produced" value={report.length} />
+          <ArticleMetric label="Fabric produced" value={`${totalMeters.toLocaleString(undefined, { maximumFractionDigits: 1 })} m`} />
+          <ArticleMetric label="Average efficiency" value={`${averageEfficiency.toFixed(1)}%`} />
+          <ArticleMetric label="Stops recorded" value={totalStops.toLocaleString()} />
+        </div>
+        <div className="overflow-x-auto rounded-md border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Fabric production and efficiency grouped by article</caption>
+            <thead className="border-b border-slate-200 bg-slate-50">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-semibold text-slate-700">Article</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-slate-700">Fabric (m)</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-slate-700">Total picks</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-slate-700">Avg efficiency</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-slate-700">Looms</th>
+                <th scope="col" className="px-4 py-3 font-semibold text-slate-700">Shifts</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold text-slate-700">Stops</th>
+                <th scope="col" className="px-4 py-3 font-semibold text-slate-700">Production health</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {report.length ? report.map((item) => {
+                const efficiency = Number(item.avg_efficiency) || 0;
+                const health = efficiency >= 85
+                  ? { label: 'On track', style: 'bg-emerald-50 text-emerald-700' }
+                  : efficiency >= 70
+                    ? { label: 'Monitor', style: 'bg-amber-50 text-amber-800' }
+                    : { label: 'Needs review', style: 'bg-rose-50 text-rose-700' };
+                return (
+                  <tr key={item.article} className="hover:bg-slate-50">
+                    <th scope="row" className="px-4 py-3 font-semibold text-slate-900">{item.article}</th>
+                    <td className="px-4 py-3 text-right font-mono">{Number(item.total_meters || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
+                    <td className="px-4 py-3 text-right font-mono">{Number(item.total_picks || 0).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right font-mono">{efficiency.toFixed(1)}%</td>
+                    <td className="px-4 py-3 text-right font-mono">{item.loom_count || 0}</td>
+                    <td className="px-4 py-3">{item.shifts?.length ? item.shifts.join(', ') : '—'}</td>
+                    <td className="px-4 py-3 text-right font-mono">{Number(item.total_stops || 0).toLocaleString()}</td>
+                    <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${health.style}`}>{health.label}</span></td>
+                  </tr>
+                );
+              }) : (
+                <tr><td colSpan="8" className="px-4 py-10 text-center text-sm text-slate-500">No article production found for this date range.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-slate-500">Health guide: 85%+ on track · 70–84.9% monitor · below 70% needs review. Efficiency is a production signal, not a delivery commitment.</p>
+      </div>
+    );
+  }
+
   if (type === 'machine') {
     const report = data.machine_report || [];
     return (
