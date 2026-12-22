@@ -2205,6 +2205,7 @@ function WeaverAnalytics() {
   const [weavers, setWeavers] = React.useState([]);
   const [data, setData] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
 
   React.useEffect(() => {
     const fetchWeavers = async () => {
@@ -2216,8 +2217,10 @@ function WeaverAnalytics() {
           setFilters(prev => ({ ...prev, weaverId: weaverList[0]._id }));
           setAppliedFilters(prev => ({ ...prev, weaverId: weaverList[0]._id }));
         }
-      } catch (error) {
-        console.error('Failed to fetch weavers:', error);
+      } catch (requestError) {
+        console.error('Failed to fetch weavers:', requestError);
+        setError(requestError.response?.data?.error || 'Unable to load the factory weaver list.');
+        setWeavers([]);
       }
     };
     fetchWeavers();
@@ -2228,14 +2231,17 @@ function WeaverAnalytics() {
     
     const fetchAnalytics = async () => {
       setLoading(true);
+      setError('');
       try {
         const response = await axios.get(`${API_URL}/api/analytics/weaver-performance`, {
           params: { date: appliedFilters.date, shift: appliedFilters.shift, weaverId: appliedFilters.weaverId },
           withCredentials: true
         });
         setData(response.data.data || []);
-      } catch (error) {
-        console.error('Failed to fetch weaver analytics:', error);
+      } catch (requestError) {
+        console.error('Failed to fetch weaver analytics:', requestError);
+        setError(requestError.response?.data?.error || 'Unable to load weaver analytics.');
+        setData([]);
       } finally {
         setLoading(false);
       }
@@ -2304,6 +2310,8 @@ function WeaverAnalytics() {
         </div>
       </div>
 
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</div>}
+      {!loading && !error && weavers.length === 0 && <div className="analytics-panel p-4 text-sm text-slate-600" role="status">No weavers are configured for this factory.</div>}
       {selectedWeaver && (
         <div className="analytics-panel flex items-center gap-3 p-4">
           <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">{selectedWeaver.name.charAt(0)}</div>
@@ -2319,7 +2327,7 @@ function WeaverAnalytics() {
             <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 350 }} />
           </div>
           <div className="analytics-panel overflow-hidden">
-            <div className="overflow-x-auto"><table className="w-full"><thead className="bg-slate-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Interval</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Production (Picks)</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stops</th></tr></thead><tbody className="divide-y divide-slate-200">{data.map((row, idx) => (<tr key={idx} className="hover:bg-slate-50"><td className="px-6 py-4 font-mono font-medium">{row.interval}</td><td className="px-6 py-4"><span className={`px-2 py-1 rounded text-xs font-bold ${row.efficiency >= 90 ? 'bg-green-100 text-green-800' : row.efficiency >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}`}>{row.efficiency}%</span></td><td className="px-6 py-4 font-mono">{row.production.toLocaleString()}</td><td className="px-6 py-4 font-mono">{row.stops}</td></tr>))}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full"><thead className="bg-slate-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Interval</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Efficiency</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Production (Picks)</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stops</th></tr></thead><tbody className="divide-y divide-slate-200">{data.length > 0 ? data.map((row, idx) => (<tr key={idx} className="hover:bg-slate-50"><td className="px-6 py-4 font-mono font-medium">{row.interval}</td><td className="px-6 py-4"><span className={`px-2 py-1 rounded text-xs font-bold ${row.efficiency >= 90 ? 'bg-green-100 text-green-800' : row.efficiency >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}`}>{row.efficiency}%</span></td><td className="px-6 py-4 font-mono">{row.production.toLocaleString()}</td><td className="px-6 py-4 font-mono">{row.stops}</td></tr>)) : <tr><td colSpan="4" className="px-6 py-6 text-center text-sm text-slate-500">{error ? 'Unable to load shift activity.' : 'No shift activity is available for this weaver and date.'}</td></tr>}</tbody></table></div>
           </div>
         </>
       )}

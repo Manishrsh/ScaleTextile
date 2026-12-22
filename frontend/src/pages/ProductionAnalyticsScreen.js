@@ -141,6 +141,32 @@ function ProductionAnalyticsScreen() {
     ],
   }), [shifts]);
 
+  const downtimeOption = useMemo(() => ({
+    color: ['#d18a32'],
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (value) => `${number(value, 1)} h` },
+    grid: { ...chartGrid, left: 58, right: 20, top: 24, bottom: 34 },
+    xAxis: {
+      type: 'category',
+      data: trend.map((item) => item.label),
+      axisLabel: { color: '#526775', fontFamily: 'Roboto Mono, monospace', fontSize: 10 },
+      axisLine: { lineStyle: { color: '#d7e1e7' } },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Hours',
+      min: 0,
+      axisLabel: { color: '#526775', fontFamily: 'Roboto Mono, monospace', fontSize: 10 },
+      splitLine: { lineStyle: { color: '#edf1f3' } },
+    },
+    series: [{
+      name: 'Downtime (h)',
+      type: 'bar',
+      barMaxWidth: 30,
+      itemStyle: { borderRadius: [3, 3, 0, 0] },
+      data: trend.map((item) => item.stop_hours || 0),
+    }],
+  }), [trend]);
+
   const rankingOption = useMemo(() => {
     const ranking = [...machines]
       .sort((a, b) => Number(b[rankingMetric] || 0) - Number(a[rankingMetric] || 0))
@@ -220,7 +246,7 @@ function ProductionAnalyticsScreen() {
   if (loading && !data) return <LoadingScreen label="Loading production analytics..." />;
 
   return (
-    <section className="analytics-page production-analytics space-y-5">
+    <section className="analytics-page production-analytics">
       <div className="analytics-page-intro">
         <div>
           <p className="dashboard-eyebrow">Production / Decision support</p>
@@ -309,6 +335,26 @@ function ProductionAnalyticsScreen() {
             </div>
           </div>
 
+          <div className="production-chart-grid production-chart-grid-wide">
+            <div className="analytics-panel p-5">
+              <div className="production-panel-heading"><div><h4>Daily downtime</h4><p>Hours stopped across all filtered looms, by production date.</p></div></div>
+              <ReactEChartsCore echarts={echarts} option={downtimeOption} notMerge style={{ height: 300 }} />
+            </div>
+            <div className="analytics-panel p-5 production-downtime-note">
+              <p className="dashboard-eyebrow">Downtime context</p>
+              <h4>{number(summary.total_stops)} recorded stops</h4>
+              <p>{number(summary.running_hours, 1)} hours of loom operation in the selected period, with {percent(summary.availability)} availability.</p>
+              <div className="production-stop-list">
+                {stopReasons.length ? stopReasons.map((item) => (
+                  <div className="production-stop-row" key={item.name}>
+                    <div><span className={`production-stop-dot production-stop-${item.name.toLowerCase()}`} />{item.name}</div>
+                    <strong>{number(item.stops)}</strong>
+                  </div>
+                )) : <p className="text-sm text-slate-500">No stop reasons recorded.</p>}
+              </div>
+            </div>
+          </div>
+
           <div className="production-chart-grid">
             <div className="analytics-panel p-5">
               <div className="production-panel-heading">
@@ -347,17 +393,6 @@ function ProductionAnalyticsScreen() {
                     ))}
                   </tbody>
                 </table>
-              </div>
-            </div>
-            <div className="analytics-panel p-5">
-              <div className="production-panel-heading"><div><h4>Stop reason mix</h4><p>Breakdown of recorded loom stops.</p></div></div>
-              <div className="production-stop-list">
-                {stopReasons.length ? stopReasons.map((item) => (
-                  <div className="production-stop-row" key={item.name}>
-                    <div><span className={`production-stop-dot production-stop-${item.name.toLowerCase()}`} />{item.name}</div>
-                    <strong>{number(item.stops)}</strong>
-                  </div>
-                )) : <p className="text-sm text-slate-500">No stop reasons recorded.</p>}
               </div>
             </div>
           </div>

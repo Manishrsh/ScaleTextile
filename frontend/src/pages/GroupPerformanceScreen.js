@@ -24,11 +24,13 @@ function GroupPerformanceScreen() {
   const [groups, setGroups] = useState([]);
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [availableGroups, setAvailableGroups] = useState([]);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
+      setError('');
       try {
         const response = await axios.get(`${API_URL}/api/analytics/group-performance`, {
           params: appliedFilters,
@@ -43,8 +45,11 @@ function GroupPerformanceScreen() {
             currentGroups.length === 0 ? response.data.groups.map(g => g.name) : currentGroups
           ));
         }
-      } catch (error) {
-        console.error('Failed to fetch group performance:', error);
+      } catch (requestError) {
+        console.error('Failed to fetch group performance:', requestError);
+        setError(requestError.response?.data?.error || 'Unable to load group performance analytics.');
+        setGroups([]);
+        setMachines([]);
       } finally {
         setLoading(false);
       }
@@ -100,6 +105,7 @@ function GroupPerformanceScreen() {
           <p className="mt-1 text-sm text-slate-500">Compare efficiency, downtime, and output by machine group.</p>
         </div>
       </div>
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</div>}
       {/* Filters */}
       <div className="analytics-panel p-5">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
@@ -140,6 +146,7 @@ function GroupPerformanceScreen() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {loading && <div className="col-span-3 text-center py-4 text-sm text-slate-500">Loading data...</div>}
+        {!loading && groups.length === 0 && <div className="col-span-3 rounded-lg border border-slate-200 px-4 py-6 text-center text-sm text-slate-500">{error ? 'Group metrics could not be loaded.' : 'No group data is available for the selected filters.'}</div>}
         {groups.map(group => (
               <div key={group.name} className="analytics-panel p-4">
             <p className="text-sm font-bold mb-2" style={{ color: 'rgb(29, 78, 216)' }}>{group.name}</p>
