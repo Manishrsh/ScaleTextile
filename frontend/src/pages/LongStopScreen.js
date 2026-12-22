@@ -12,16 +12,10 @@ echarts.use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasR
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function LongStopScreen() {
-  const [filters, setFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
-    shift: 'all',
-    minDuration: 5
-  });
-  const [appliedFilters, setAppliedFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
-    shift: 'all',
-    minDuration: 5
-  });
+  const today = new Date().toISOString().split('T')[0];
+  const defaultStartDate = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const [filters, setFilters] = useState({ startDate: defaultStartDate, endDate: today, shift: 'all', minDuration: 5 });
+  const [appliedFilters, setAppliedFilters] = useState({ startDate: defaultStartDate, endDate: today, shift: 'all', minDuration: 5 });
   const [stops, setStops] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,6 +25,7 @@ function LongStopScreen() {
   }, [appliedFilters]);
 
   const handleApply = () => {
+    if (filters.startDate > filters.endDate) return;
     setAppliedFilters({ ...filters });
   };
 
@@ -39,7 +34,7 @@ function LongStopScreen() {
     setError('');
     try {
       const response = await axios.get(
-        `${API_URL}/api/analytics/long-stops?date=${activeFilters.date}&shift=${activeFilters.shift}`,
+        `${API_URL}/api/analytics/long-stops?start_date=${activeFilters.startDate}&end_date=${activeFilters.endDate}&shift=${activeFilters.shift}`,
         { withCredentials: true }
       );
       setStops(response.data.long_stops || []);
@@ -94,7 +89,7 @@ function LongStopScreen() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `long-stops-${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = `long-stops-${appliedFilters.startDate}-to-${appliedFilters.endDate}.csv`;
     a.click();
   };
 
@@ -105,13 +100,24 @@ function LongStopScreen() {
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</div>}
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">From Date</label>
             <input
               type="date"
-              value={filters.date}
-              onChange={(e) => setFilters({...filters, date: e.target.value})}
+              value={filters.startDate}
+              max={filters.endDate}
+              onChange={(e) => setFilters({...filters, startDate: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">To Date</label>
+            <input
+              type="date"
+              value={filters.endDate}
+              min={filters.startDate}
+              onChange={(e) => setFilters({...filters, endDate: e.target.value})}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -140,7 +146,8 @@ function LongStopScreen() {
           <div>
             <button
               onClick={handleApply}
-              className="w-full px-4 py-2 text-white font-medium rounded-md text-sm shadow-sm transition-colors hover:opacity-90 flex items-center justify-center gap-2"
+              disabled={!filters.startDate || !filters.endDate || filters.startDate > filters.endDate}
+              className="w-full px-4 py-2 text-white font-medium rounded-md text-sm shadow-sm transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 flex items-center justify-center gap-2"
               style={{ backgroundColor: 'rgb(29, 78, 216)' }}
             >
               Apply Filter

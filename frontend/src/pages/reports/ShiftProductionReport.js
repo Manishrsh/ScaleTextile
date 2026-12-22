@@ -65,6 +65,7 @@ function ShiftProductionReport({ loading }) {
   }, [appliedFilters]);
 
   const handleApply = () => {
+    if (!filters.dateStart || !filters.dateEnd || filters.dateStart > filters.dateEnd) return;
     setAppliedFilters({ ...filters });
   };
 
@@ -103,19 +104,21 @@ function ShiftProductionReport({ loading }) {
         <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Start Date</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">From Date</label>
             <input
               type="date"
               value={filters.dateStart}
+              max={filters.dateEnd}
               onChange={(e) => setFilters({...filters, dateStart: e.target.value})}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">End Date</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">To Date</label>
             <input
               type="date"
               value={filters.dateEnd}
+              min={filters.dateStart}
               onChange={(e) => setFilters({...filters, dateEnd: e.target.value})}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
@@ -124,7 +127,7 @@ function ShiftProductionReport({ loading }) {
             <button
               type="button"
               onClick={handleApply}
-              disabled={reportLoading}
+              disabled={reportLoading || !filters.dateStart || !filters.dateEnd || filters.dateStart > filters.dateEnd}
               className="w-full px-4 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               {reportLoading ? 'Loading...' : 'Apply Filter'}
