@@ -38,12 +38,25 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
   };
 
   const filteredList = appliedFilters.shift === 'all'
-    ? weaverList 
+    ? weaverList
     : weaverList.filter(w => w.shift === appliedFilters.shift);
 
-  const getEfficiency = (weaver) => Number(weaver.avg_efficiency ?? weaver.efficiency ?? 0);
-  const getStops = (weaver) => Number(weaver.total_stops ?? weaver.stops ?? 0);
-  const getRunHours = (weaver) => Number(weaver.run_hours ?? (Number(weaver.total_runningtime || 0) / 3600));
+  const reportDates = [...new Set(filteredList.map((item) => item.date).filter(Boolean))].sort();
+  const weaversById = new Map();
+  filteredList.forEach((item) => {
+    const name = item.weaver_name || item.name || 'Unknown Weaver';
+    const key = String(item.weaver_id ?? item.employee_id ?? name);
+    const weaver = weaversById.get(key) || { name, employeeId: item.employee_id || '—', dailyEfficiencies: new Map() };
+    const efficiency = Number(item.avg_weaver_efficiency ?? item.avg_efficiency ?? item.efficiency);
+    if (item.date && Number.isFinite(efficiency)) {
+      const values = weaver.dailyEfficiencies.get(item.date) || [];
+      values.push(efficiency);
+      weaver.dailyEfficiencies.set(item.date, values);
+    }
+    weaversById.set(key, weaver);
+  });
+  const weaverRows = [...weaversById.values()];
+  const getEfficiency = (weaver) => Number(weaver.avg_weaver_efficiency ?? weaver.avg_efficiency ?? weaver.efficiency ?? 0);
   const overallAvg = filteredList.length > 0
     ? (filteredList.reduce((sum, w) => sum + getEfficiency(w), 0) / filteredList.length).toFixed(1)
     : '0.0';
@@ -54,18 +67,14 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
       return;
     }
 
-    const headers = ['Date', 'Weaver Name', 'Employee ID', 'Loom Number', 'Shift', 'Efficiency %', 'Total Picks', 'Meters (m)', 'Stops', 'Run Hours'];
-    const rows = filteredList.map(w => [
-      w.date,
-      w.weaver_name || w.name,
-      w.employee_id,
-      w.loom_number || w.loom_count,
-      w.shift,
-      `${getEfficiency(w)}%`,
-      w.total_picks,
-      w.total_meters,
-      getStops(w),
-      getRunHours(w).toFixed(1)
+    const headers = ['Weaver Name', 'Employee ID', ...reportDates];
+    const rows = weaverRows.map((weaver) => [
+      weaver.name,
+      weaver.employeeId,
+      ...reportDates.map((date) => {
+        const values = weaver.dailyEfficiencies.get(date) || [];
+        return values.length ? `${(values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)}%` : '—';
+      }),
     ]);
 
     const csv = [headers, ...rows].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
@@ -159,48 +168,28 @@ function WeaverEfficiencyReport({ data, loading: parentLoading }) {
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
+            <caption className="sr-only">Weaver names by row and efficiency by date column</caption>
             <thead className="bg-slate-900 text-white sticky top-0">
               <tr>
-                <th className="px-4 py-3 font-semibold">Date</th>
-                <th className="px-4 py-3 font-semibold">Weaver Name</th>
-                <th className="px-4 py-3 font-semibold">Employee ID</th>
-                <th className="px-4 py-3 font-semibold">Looms</th>
-                <th className="px-4 py-3 font-semibold text-center">Shift</th>
-                <th className="px-4 py-3 font-semibold text-center">Efficiency %</th>
-                <th className="px-4 py-3 font-semibold text-right">Total Picks</th>
-                <th className="px-4 py-3 font-semibold text-right">Meters (m)</th>
-                <th className="px-4 py-3 font-semibold text-center">Stops</th>
-                <th className="px-4 py-3 font-semibold text-center">Run Hours</th>
+                <th scope="col" className="sticky left-0 z-10 min-w-48 bg-slate-900 px-4 py-3 font-semibold">Weaver Name</th>
+                <th scope="col" className="min-w-32 px-4 py-3 font-semibold">Employee ID</th>
+                {reportDates.map((date) => <th scope="col" key={date} className="min-w-28 px-4 py-3 text-right font-semibold">{date}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
-              {filteredList.length > 0 ? (
-                filteredList.map((w, idx) => (
-                  <tr key={idx} className="hover:bg-blue-50/50 transition-colors">
-                    <td className="px-4 py-3 text-gray-600">{w.date}</td>
-                    <td className="px-4 py-3 font-sans font-bold text-gray-800 text-sm">{w.weaver_name || w.name}</td>
-                    <td className="px-4 py-3 text-gray-600">{w.employee_id}</td>
-                    <td className="px-4 py-3 font-bold text-blue-700">{w.loom_number || w.loom_count || w.total_assigned_loom_count || '—'}</td>
-                    <td className="px-4 py-3 text-center font-bold text-blue-800">{w.shift}</td>
-                    <td className={`px-4 py-3 text-center font-bold text-sm ${
-                      getEfficiency(w) > 85 ? 'bg-emerald-100/70 text-emerald-900' :
-                      getEfficiency(w) >= 70 ? 'bg-amber-100/70 text-amber-900' :
-                      'bg-rose-100/70 text-rose-900'
-                    }`}>
-                      {getEfficiency(w)}%
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold">{w.total_picks ? w.total_picks.toLocaleString() : 0}</td>
-                    <td className="px-4 py-3 text-right font-bold text-emerald-700">{w.total_meters || 0} m</td>
-                    <td className="px-4 py-3 text-center font-bold text-rose-600">{getStops(w)}</td>
-                    <td className="px-4 py-3 text-center font-bold">{getRunHours(w).toFixed(1)} h</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="9" className="px-4 py-8 text-center text-gray-500 font-medium font-sans">
-                    No weaver data available for selected shift
-                  </td>
+              {weaverRows.length ? weaverRows.map((weaver) => (
+                <tr key={`${weaver.employeeId}-${weaver.name}`} className="hover:bg-blue-50/50 transition-colors">
+                  <th scope="row" className="sticky left-0 bg-white px-4 py-3 text-left font-sans text-sm font-bold text-gray-800">{weaver.name}</th>
+                  <td className="px-4 py-3 text-gray-600">{weaver.employeeId}</td>
+                  {reportDates.map((date) => {
+                    const values = weaver.dailyEfficiencies.get(date) || [];
+                    const efficiency = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                    const color = efficiency == null ? 'text-slate-400' : efficiency >= 85 ? 'bg-emerald-100/70 text-emerald-900' : efficiency >= 70 ? 'bg-amber-100/70 text-amber-900' : 'bg-rose-100/70 text-rose-900';
+                    return <td key={date} className={`px-4 py-3 text-right font-bold ${color}`}>{efficiency == null ? '—' : `${efficiency.toFixed(1)}%`}</td>;
+                  })}
                 </tr>
+              )) : (
+                <tr><td colSpan={reportDates.length + 2} className="px-4 py-8 text-center font-sans font-medium text-gray-500">No weaver data available for selected shift</td></tr>
               )}
             </tbody>
           </table>
