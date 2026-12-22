@@ -1142,10 +1142,10 @@ button:active {
 .production-analytics {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   color: #203747;
   font-family: 'Roboto Mono', ui-monospace, monospace;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -1172,12 +1172,12 @@ button:active {
 .production-analytics .analytics-panel {
   border: 1px solid #d7e1e7;
   border-radius: 10px;
-  padding: 18px;
+  padding: 20px;
 }
 
 .production-analytics .production-filter-panel {
   border-top: 1px solid #d7e1e7;
-  padding: 18px;
+  padding: 20px;
 }
 
 .production-analytics .production-filter-grid {
@@ -1202,7 +1202,30 @@ button:active {
 
 .production-analytics .production-metric-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
+}
+
+.production-analytics .production-downtime-note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 300px;
+}
+
+.production-downtime-note h4 {
+  margin-top: 10px;
+  color: #102a43;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.production-downtime-note > p:not(.dashboard-eyebrow) {
+  max-width: 38ch;
+  margin-top: 6px;
+  color: #647987;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .production-analytics .production-metric-card {
@@ -1276,6 +1299,24 @@ button:active {
   .production-analytics .analytics-panel,
   .production-analytics .production-filter-panel {
     padding: 14px;
+  }
+
+  .production-analytics .production-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .production-analytics .production-metric-card {
+    min-height: 104px;
+    padding: 12px;
+  }
+
+  .production-analytics .production-metric-value {
+    font-size: clamp(1rem, 5vw, 1.3rem);
+  }
+
+  .production-analytics .production-downtime-note {
+    min-height: 0;
   }
 }
 
