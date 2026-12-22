@@ -5,12 +5,16 @@ import LoadingScreen from '../../components/LoadingScreen';
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function MachinePerformanceReport({ data, loading: parentLoading }) {
+  const today = new Date().toISOString().split('T')[0];
+  const defaultStartDate = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const [filters, setFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
+    startDate: defaultStartDate,
+    endDate: today,
     shift: 'all'
   });
   const [appliedFilters, setAppliedFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
+    startDate: defaultStartDate,
+    endDate: today,
     shift: 'all'
   });
   const [machineData, setMachineData] = useState([]);
@@ -24,7 +28,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
       setLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/reports/machine?date=${appliedFilters.date}&shift=${appliedFilters.shift}`,
+          `${API_URL}/api/reports/machine?start_date=${appliedFilters.startDate}&end_date=${appliedFilters.endDate}&shift=${appliedFilters.shift}`,
           { withCredentials: true }
         );
         setMachineData(response.data.machine_report || []);
@@ -37,9 +41,10 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     };
 
     fetchMachineReport();
-  }, [appliedFilters.date, appliedFilters.shift]);
+  }, [appliedFilters.startDate, appliedFilters.endDate, appliedFilters.shift]);
 
   const handleApply = () => {
+    if (filters.startDate > filters.endDate) return;
     setAppliedFilters({ ...filters });
   };
 
@@ -62,7 +67,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     const pickRate = speed > 0 ? Math.round(speed * (efficiency / 100)) : 0;
     const article = loom.article || loom.article_id?.article_code || 'General';
     const shift = loom.shift || 'A';
-    const date = loom.date || appliedFilters.date;
+    const date = loom.date || appliedFilters.startDate;
 
     return {
       pickRate,
@@ -138,7 +143,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `machine-performance-${appliedFilters.date}-shift-${appliedFilters.shift}.csv`;
+    a.download = `machine-performance-${appliedFilters.startDate}-to-${appliedFilters.endDate}-shift-${appliedFilters.shift}.csv`;
     a.click();
   };
 
@@ -153,13 +158,24 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">From Date</label>
             <input
               type="date"
-              value={filters.date}
-              onChange={(e) => setFilters({...filters, date: e.target.value})}
+              value={filters.startDate}
+              max={filters.endDate}
+              onChange={(e) => setFilters({...filters, startDate: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">To Date</label>
+            <input
+              type="date"
+              value={filters.endDate}
+              min={filters.startDate}
+              onChange={(e) => setFilters({...filters, endDate: e.target.value})}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
@@ -180,7 +196,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
             <button
               type="button"
               onClick={handleApply}
-              disabled={loading}
+              disabled={loading || !filters.startDate || !filters.endDate || filters.startDate > filters.endDate}
               className="w-full px-3 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? 'Loading...' : 'Apply Filter'}
@@ -291,7 +307,7 @@ function MachinePerformanceReport({ data, loading: parentLoading }) {
 
       {/* Footer Info */}
       <div className="text-xs text-gray-600 text-center font-mono">
-        Generated for {appliedFilters.date} • Shift: {appliedFilters.shift === 'all' ? 'All' : `${appliedFilters.shift}`} • Running: {summaryStats.running} • Stopped: {summaryStats.stopped}
+        Generated for {appliedFilters.startDate} to {appliedFilters.endDate} • Shift: {appliedFilters.shift === 'all' ? 'All' : `${appliedFilters.shift}`} • Running: {summaryStats.running} • Stopped: {summaryStats.stopped}
       </div>
     </div>
   );

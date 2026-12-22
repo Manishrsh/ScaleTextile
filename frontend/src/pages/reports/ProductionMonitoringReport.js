@@ -5,13 +5,17 @@ import LoadingScreen from '../../components/LoadingScreen';
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 
 function ProductionMonitoringReport({ data, loading: parentLoading }) {
+  const today = new Date().toISOString().split('T')[0];
+  const defaultStartDate = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const [filters, setFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
+    startDate: defaultStartDate,
+    endDate: today,
     shift: 'all',
     status: 'all'
   });
   const [appliedFilters, setAppliedFilters] = useState({
-    date: new Date().toISOString().split('T')[0],
+    startDate: defaultStartDate,
+    endDate: today,
     shift: 'all',
     status: 'all'
   });
@@ -35,10 +39,14 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       setLoading(true);
       try {
         const response = await axios.get(
-          `${API_URL}/api/looms?date=${appliedFilters.date}&shift=${appliedFilters.shift}`,
+          `${API_URL}/api/reports/machine?start_date=${appliedFilters.startDate}&end_date=${appliedFilters.endDate}&shift=${appliedFilters.shift}`,
           { withCredentials: true }
         );
-        setFetchedLooms(response.data.looms || []);
+        setFetchedLooms((response.data.machine_report || []).map((loom, index) => ({
+          ...loom,
+          id: `${loom.loom_number || loom.machine}-${loom.date || index}-${loom.shift || ''}`,
+          assigned_weaver: loom.assigned_weaver || loom.weaver || 'Unassigned',
+        })));
         setHasFetched(true);
       } catch (err) {
         console.error('Failed to fetch looms for production report:', err);
@@ -48,7 +56,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
     };
 
     fetchLoomsForDate();
-  }, [appliedFilters.date, appliedFilters.shift]);
+  }, [appliedFilters.startDate, appliedFilters.endDate, appliedFilters.shift]);
 
   const looms = hasFetched ? fetchedLooms : initialLooms;
 
@@ -62,8 +70,10 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       const eff = parseFloat(loom.efficiency || 0);
 
       return {
-        id: loom._id || `m-${loom.machine || idx}`,
+        id: loom._id || loom.id || `m-${loom.machine || idx}`,
         machine: loom.loom_number || `L-${loom.machine}`,
+        date: loom.date || appliedFilters.startDate,
+        shift: loom.shift || 'A',
         article,
         status: loom.status || (rpm > 0 ? 'running' : 'stopped'),
         efficiency: eff.toFixed(1),
@@ -94,13 +104,14 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       totalPicks,
       totalFabric: totalFabricSum.toFixed(1),
       avgEfficiency,
-      totalRuns: filtered.length,
+      totalRuns: new Set(filtered.map((loom) => loom.machine)).size,
       totalStops: filtered.filter(l => l.status === 'stopped' && l.rpm === 0).length,
       machinesRunning
     });
   }, [looms, appliedFilters]);
 
   const handleApply = () => {
+    if (filters.startDate > filters.endDate) return;
     setAppliedFilters({ ...filters });
   };
 
@@ -110,9 +121,11 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       return;
     }
 
-    const headers = ['Machine', 'Article', 'Status', 'Efficiency %', 'Total Picks', 'Fabric Length (m)', 'Weaver', 'RPM'];
+    const headers = ['Machine', 'Date', 'Shift', 'Article', 'Status', 'Efficiency %', 'Total Picks', 'Fabric Length (m)', 'Weaver', 'RPM'];
     const rows = reportData.map(item => [
       item.machine,
+      item.date,
+      item.shift,
       item.article,
       item.status,
       item.efficiency,
@@ -127,7 +140,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `production-monitoring-report-${appliedFilters.date}.csv`;
+    a.download = `production-monitoring-report-${appliedFilters.startDate}-to-${appliedFilters.endDate}.csv`;
     a.click();
   };
 
@@ -138,13 +151,24 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
       {/* Filters */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <h3 className="text-sm font-bold text-gray-700 mb-3">FILTERS</h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">From Date</label>
             <input
               type="date"
-              value={filters.date}
-              onChange={(e) => setFilters({...filters, date: e.target.value})}
+              value={filters.startDate}
+              max={filters.endDate}
+              onChange={(e) => setFilters({...filters, startDate: e.target.value})}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">To Date</label>
+            <input
+              type="date"
+              value={filters.endDate}
+              min={filters.startDate}
+              onChange={(e) => setFilters({...filters, endDate: e.target.value})}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-medium"
             />
           </div>
@@ -177,7 +201,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
             <button
               type="button"
               onClick={handleApply}
-              disabled={loading}
+              disabled={loading || !filters.startDate || !filters.endDate || filters.startDate > filters.endDate}
               className="flex-1 px-3 py-2 text-white bg-blue-600 rounded-md text-sm font-semibold hover:bg-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? 'Loading...' : 'Apply Filter'}
@@ -209,6 +233,8 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
             <thead className="bg-slate-900 text-white sticky top-0">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-bold">Machine</th>
+                <th className="px-4 py-3 text-left text-xs font-bold">Date</th>
+                <th className="px-4 py-3 text-left text-xs font-bold">Shift</th>
                 <th className="px-4 py-3 text-left text-xs font-bold">Article</th>
                 <th className="px-4 py-3 text-center text-xs font-bold">Status</th>
                 <th className="px-4 py-3 text-center text-xs font-bold">Efficiency %</th>
@@ -223,6 +249,8 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
                 reportData.map((item) => (
                   <tr key={item.id} className="hover:bg-blue-50/50 transition-colors">
                     <td className="px-4 py-3 font-mono font-bold text-sm text-blue-700">{item.machine}</td>
+                    <td className="px-4 py-3 text-sm font-mono">{item.date}</td>
+                    <td className="px-4 py-3 text-sm font-bold text-blue-800">{item.shift}</td>
                     <td className="px-4 py-3 font-sans font-medium text-gray-800 text-sm">{item.article}</td>
                     <td className="px-4 py-3 text-center font-sans">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
@@ -246,7 +274,7 @@ function ProductionMonitoringReport({ data, loading: parentLoading }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="8" className="px-4 py-8 text-center text-gray-500 font-medium font-sans">
+                  <td colSpan="10" className="px-4 py-8 text-center text-gray-500 font-medium font-sans">
                     No data available for selected filters
                   </td>
                 </tr>

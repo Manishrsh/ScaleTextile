@@ -49,6 +49,7 @@ function ReportsPage() {
   }, [generateReport]);
 
   const applyFilters = () => {
+    if (!dateRange.start_date || !dateRange.end_date || dateRange.start_date > dateRange.end_date) return;
     setAppliedFilters({
       report: activeReport,
       ...dateRange
@@ -114,19 +115,21 @@ function ReportsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">From Date</label>
             <input
               type="date"
               value={dateRange.start_date}
+              max={dateRange.end_date}
               onChange={(e) => setDateRange({ ...dateRange, start_date: e.target.value })}
               className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 text-sm"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">To Date</label>
             <input
               type="date"
               value={dateRange.end_date}
+              min={dateRange.start_date}
               onChange={(e) => setDateRange({ ...dateRange, end_date: e.target.value })}
               className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 text-sm"
             />
@@ -135,7 +138,7 @@ function ReportsPage() {
         <div className="mt-4 flex gap-4">
           <button
             onClick={applyFilters}
-            disabled={loading}
+            disabled={loading || !dateRange.start_date || !dateRange.end_date || dateRange.start_date > dateRange.end_date}
             className="px-6 py-2.5 text-white rounded-md font-semibold text-sm transition-colors shadow-sm disabled:opacity-50"
             style={{ backgroundColor: 'rgb(29, 78, 216)' }}
           >

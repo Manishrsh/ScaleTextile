@@ -4,12 +4,19 @@ const { authenticateUser } = require('../middleware/auth.middleware');
 const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const Loom = require('../models/Loom.model');
+const PowerLog = require('../models/PowerLog.model');
 const operationalReadModelService = require('../services/operationalReadModelService');
 const reportAnalyticsService = require('../services/reportAnalyticsService');
 const { getDateRange, getReportRows, normalizeShift } = require('../services/weaverEfficiencyService');
 const { getFactoryId: getScopedFactoryId } = require('../services/weaverAssignmentService');
 
 router.use(authenticateUser);
+
+const isValidISODate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 
 const loomKey = (value) => {
   const raw = String(value || '').trim().toUpperCase();
@@ -141,9 +148,9 @@ router.get('/shift-production', async (req, res) => {
 // Machine performance report
 router.get('/machine', async (req, res) => {
   try {
-    const { date, shift } = req.query;
+    const { date, start_date, end_date, shift } = req.query;
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const currentLooms = await getOperationalRows({ date, shift, factory_id: factoryId });
+    const currentLooms = await getOperationalRows({ date, start_date, end_date, shift, factory_id: factoryId });
 
     let dbLooms = [];
     if (factoryId) {
@@ -155,6 +162,9 @@ router.get('/machine', async (req, res) => {
       return {
         loom_number: l.loom_number,
         machine: l.machine,
+        date: l.date,
+        shift: l.shift,
+        status: l.status,
         article: l.article,
         speed: l.speed,
         rpm: l.speed,
@@ -171,6 +181,7 @@ router.get('/machine', async (req, res) => {
         warp_stops: l.warp,
         filling_stops: l.filling,
         other_stops: l.other,
+        assigned_weaver: dbMatch?.assigned_weaver_id?.name || 'Unassigned',
         weaver: dbMatch?.assigned_weaver_id?.name || 'Unassigned'
       };
     });
@@ -260,20 +271,48 @@ router.get('/long-stops', async (req, res) => {
 router.get('/employee', async (req, res) => {
   try {
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    let employees = [];
-    if (factoryId) {
-      employees = await Employee.find({ factory_id: factoryId });
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const startDate = req.query.start_date || req.query.date || defaultStart;
+    const endDate = req.query.end_date || req.query.date || today;
+    if (!isValidISODate(startDate) || !isValidISODate(endDate) || startDate > endDate) {
+      return res.status(400).json({ error: 'Provide a valid date range with From Date on or before To Date' });
     }
 
-    const report = employees.map(emp => ({
-      name: emp.name,
-      employee_id: emp.employee_id,
-      type: emp.type,
-      present_days: 26,
-      total_hours: 208
-    }));
+    const [employees, attendanceRows] = factoryId
+      ? await Promise.all([
+        Employee.find({ factory_id: factoryId }),
+        Attendance.find({
+          factory_id: factoryId,
+          date: { $gte: new Date(`${startDate}T00:00:00.000Z`), $lte: new Date(`${endDate}T23:59:59.999Z`) },
+        }),
+      ])
+      : [[], []];
 
-    res.json({ employee_report: report });
+    const attendanceByEmployee = new Map();
+    attendanceRows.forEach((row) => {
+      const employeeId = Number(row.employee_id?.id ?? row.employee_id?._id ?? row.employee_id);
+      if (!Number.isFinite(employeeId)) return;
+      const summary = attendanceByEmployee.get(employeeId) || { days: new Set(), hours: 0 };
+      if (String(row.status || '').toLowerCase() !== 'absent') {
+        summary.days.add(new Date(row.date).toISOString().slice(0, 10));
+        summary.hours += Number(row.total_hours) || 0;
+      }
+      attendanceByEmployee.set(employeeId, summary);
+    });
+
+    const report = employees.map((employee) => {
+      const summary = attendanceByEmployee.get(Number(employee._id ?? employee.id)) || { days: new Set(), hours: 0 };
+      return {
+        name: employee.name,
+        employee_id: employee.employee_id,
+        type: employee.type,
+        present_days: summary.days.size,
+        total_hours: Math.round(summary.hours * 10) / 10,
+      };
+    });
+
+    res.json({ employee_report: report, start_date: startDate, end_date: endDate });
   } catch (error) {
     console.error('Employee report error:', error);
     res.status(500).json({ error: 'Failed to generate employee report' });
@@ -283,18 +322,44 @@ router.get('/employee', async (req, res) => {
 // Power report
 router.get('/power', async (req, res) => {
   try {
-    const { date } = req.query;
     const factoryId = req.user.factory_id?._id || req.user.factory_id;
-    const currentLooms = await getOperationalRows({ date, factory_id: factoryId });
-    const totalPicks = currentLooms.reduce((sum, l) => sum + l.picks, 0);
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const startDate = req.query.start_date || req.query.date || defaultStart;
+    const endDate = req.query.end_date || req.query.date || today;
+    if (!isValidISODate(startDate) || !isValidISODate(endDate) || startDate > endDate) {
+      return res.status(400).json({ error: 'Provide a valid date range with From Date on or before To Date' });
+    }
 
-    const powerReport = [
-      { date: date || '2026-03-14', total_kwh: 680, unit_cost: 7.5, total_cost: 5100, picks_per_kwh: Math.round(totalPicks / 680) },
-      { date: '2026-03-13', total_kwh: 710, unit_cost: 7.5, total_cost: 5325, picks_per_kwh: Math.round(totalPicks / 710) },
-      { date: '2026-03-12', total_kwh: 695, unit_cost: 7.5, total_cost: 5212, picks_per_kwh: Math.round(totalPicks / 695) }
-    ];
+    const [powerLogs, productionRows] = factoryId
+      ? await Promise.all([
+        PowerLog.find({
+          factory_id: factoryId,
+          timestamp: { $gte: new Date(`${startDate}T00:00:00.000Z`), $lte: new Date(`${endDate}T23:59:59.999Z`) },
+        }),
+        reportAnalyticsService.getDailySummaryRows({ startDate, endDate }),
+      ])
+      : [[], []];
 
-    res.json({ power_report: powerReport });
+    const dailyPower = new Map();
+    powerLogs.forEach((log) => {
+      const logDate = new Date(log.timestamp).toISOString().slice(0, 10);
+      dailyPower.set(logDate, (dailyPower.get(logDate) || 0) + (Number(log.total_kwh) || 0));
+    });
+    const dailyPicks = new Map();
+    productionRows.forEach((row) => {
+      dailyPicks.set(row.date, (dailyPicks.get(row.date) || 0) + (Number(row.picks) || 0));
+    });
+
+    const powerReport = [...dailyPower.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, totalKwh]) => ({
+      date,
+      total_kwh: Math.round(totalKwh * 100) / 100,
+      unit_cost: 7.5,
+      total_cost: Math.round(totalKwh * 7.5 * 100) / 100,
+      picks_per_kwh: totalKwh > 0 ? Math.round((dailyPicks.get(date) || 0) / totalKwh) : null,
+    }));
+
+    res.json({ power_report: powerReport, start_date: startDate, end_date: endDate });
   } catch (error) {
     console.error('Power report error:', error);
     res.status(500).json({ error: 'Failed to generate power report' });
