@@ -184,11 +184,32 @@ router.get('/navigation', async (req, res) => {
       }
     }
     const legacyApis = req.user.role_id?.permissions?.apis || [];
+    const visibleMenus = menus.filter((menu) => visibleIds.has(menu.id)).map((menu) => {
+      const canOpen = allowedCodes.has(`${menu.code}:view`) || legacyMenus.includes(menu.name) || allowedCodes.has('api:*');
+      return canOpen ? menu : { ...menu, route: null };
+    });
+    const reportsMenu = visibleMenus.find((menu) => menu.code === 'menu:reports' && menu.route);
+    if (reportsMenu) {
+      const reportShortcuts = [
+        ['menu:article_production_report', 'Article Production Summary', '/reports/article-production', 125],
+        ['menu:daily_production_report', 'Daily Production Summary', '/reports/daily-production', 126],
+        ['menu:weekly_production_report', 'Weekly Production Summary', '/reports/weekly-production', 127],
+        ['menu:monthly_production_report', 'Monthly Production Summary', '/reports/monthly-production', 128],
+      ].map(([code, name, route, sort_order], index) => ({
+        id: `report-shortcut-${index + 1}`,
+        code,
+        name,
+        route,
+        icon_key: 'FileText',
+        sort_order,
+        parent_id: reportsMenu.id,
+        is_active: true,
+      }));
+      visibleMenus.push(...reportShortcuts);
+    }
+
     res.json({
-      menus: menus.filter((menu) => visibleIds.has(menu.id)).map((menu) => {
-        const canOpen = allowedCodes.has(`${menu.code}:view`) || legacyMenus.includes(menu.name) || allowedCodes.has('api:*');
-        return canOpen ? menu : { ...menu, route: null };
-      }),
+      menus: visibleMenus,
       permissionCodes: [...new Set([...allowedCodes, ...legacyApis.map((code) => `api:${code}`)])],
     });
   } catch (error) {
