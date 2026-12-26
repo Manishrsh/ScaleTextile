@@ -7,8 +7,8 @@ const Loom = require('../models/Loom.model');
 const PowerLog = require('../models/PowerLog.model');
 const operationalReadModelService = require('../services/operationalReadModelService');
 const reportAnalyticsService = require('../services/reportAnalyticsService');
-const { getDateRange, getReportRows, normalizeShift } = require('../services/weaverEfficiencyService');
-const { getFactoryId: getScopedFactoryId } = require('../services/weaverAssignmentService');
+const { getDateRange, normalizeShift } = require('../services/weaverEfficiencyService');
+const { getAssignments, getFactoryId: getScopedFactoryId, getWeavers } = require('../services/weaverAssignmentService');
 
 router.use(authenticateUser);
 
@@ -200,55 +200,102 @@ router.get('/weaver', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to generate report' });
 
     const { date, start_date, end_date, shift = 'all' } = req.query;
-    const summaryRows = await reportAnalyticsService.getWeaverPerformanceRows({ date, startDate: start_date, endDate: end_date, shift });
-    const weavers = await Employee.find({ factory_id: factoryId });
-    const weaverNames = new Map(weavers.map((weaver) => [Number(weaver._id), weaver]));
-    return res.json({
-      weaver_report: summaryRows.map((row) => ({
-        name: weaverNames.get(Number(row.weaver_id))?.name || 'Unknown Weaver',
-        weaver_name: weaverNames.get(Number(row.weaver_id))?.name || 'Unknown Weaver',
-        employee_id: weaverNames.get(Number(row.weaver_id))?.employee_id || row.weaver_id || null,
-        weaver_id: row.weaver_id,
-        total_picks: Number(row.total_picks) || 0,
-        total_meters: Number(row.total_meters) || 0,
-        avg_efficiency: Number(row.avg_efficiency) || 0,
-        avg_running_efficiency: Number(row.avg_running_efficiency) || 0,
-        avg_weaver_efficiency: Number(row.avg_weaver_efficiency) || 0,
-        total_runningtime: Number(row.runningtime) || 0,
-        total_stopstime: Number(row.stopstime) || 0,
-        total_stops: Number(row.total_stops) || 0,
-        warp_stops: Number(row.warp_stops) || 0,
-        filling_stops: Number(row.filling_stops) || 0,
-        other_stops: Number(row.other_stops) || 0,
-        loom_count: Number(row.machine_count) || 0,
+    const range = getDateRange({ date, startDate: start_date, endDate: end_date });
+    const [summaryRows, weavers, assignments] = await Promise.all([
+      reportAnalyticsService.getDailySummaryRows({ date, startDate: start_date, endDate: end_date, shift }),
+      getWeavers(factoryId),
+      getAssignments({ factoryId, startDate: range.start, endDate: range.end, shiftKey: shift, includeInactive: true, limit: 500 }),
+    ]);
+
+    const weaverById = new Map(weavers.map((weaver) => [weaver.id, weaver]));
+    const assignmentsByMachineShift = new Map();
+    assignments.forEach((assignment) => {
+      const key = `${assignment.machine_key}|${assignment.shift_key}`;
+      assignmentsByMachineShift.set(key, [...(assignmentsByMachineShift.get(key) || []), assignment]);
+    });
+    const toDate = (value) => {
+      if (value == null || value === '') return null;
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+    };
+    const resolveWeaverId = (row) => {
+      const match = (assignmentsByMachineShift.get(`${row.machine}|${row.shift}`) || [])
+        .filter((assignment) => {
+          const from = toDate(assignment.effective_from);
+          const to = toDate(assignment.effective_to);
+          return from && from <= row.date && (!to || to >= row.date);
+        })
+        .sort((a, b) => new Date(b.effective_from) - new Date(a.effective_from))[0];
+      return match?.weaver_id ?? row.weaver_id ?? null;
+    };
+    const average = (values) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0);
+
+    const grouped = new Map();
+    summaryRows.forEach((row) => {
+      const weaverId = resolveWeaverId(row);
+      if (weaverId == null) return;
+      const key = `${weaverId}|${row.date}|${row.shift}`;
+      const bucket = grouped.get(key) || {
+        weaver_id: Number(weaverId),
         date: row.date,
         shift: row.shift,
-      })),
-      source: 'public.daily_shift_summary',
+        machines: new Set(),
+        total_picks: 0,
+        total_meters: 0,
+        total_stops: 0,
+        warp_stops: 0,
+        filling_stops: 0,
+        other_stops: 0,
+        runningtime: 0,
+        stopstime: 0,
+        efficiencies: [],
+        runningEfficiencies: [],
+        weaverEfficiencies: [],
+      };
+      bucket.machines.add(row.machine);
+      bucket.total_picks += Number(row.picks) || 0;
+      bucket.total_meters += Number(row.meters) || 0;
+      bucket.total_stops += Number(row.stops) || 0;
+      bucket.warp_stops += Number(row.warp) || 0;
+      bucket.filling_stops += Number(row.filling) || 0;
+      bucket.other_stops += Number(row.other) || 0;
+      bucket.runningtime += Number(row.runningtime) || 0;
+      bucket.stopstime += Number(row.stopstime) || 0;
+      if (Number(row.efficiency) > 0) bucket.efficiencies.push(Number(row.efficiency));
+      if (Number(row.running_efficiency) > 0) bucket.runningEfficiencies.push(Number(row.running_efficiency));
+      if (Number(row.weaver_efficiency) > 0) bucket.weaverEfficiencies.push(Number(row.weaver_efficiency));
+      grouped.set(key, bucket);
+    });
+
+    const weaverReport = [...grouped.values()].map((bucket) => {
+      const weaver = weaverById.get(bucket.weaver_id) || null;
+      return {
+        name: weaver?.name || 'Unknown Weaver',
+        weaver_name: weaver?.name || 'Unknown Weaver',
+        employee_id: weaver?.employee_id || bucket.weaver_id,
+        weaver_id: bucket.weaver_id,
+        total_picks: bucket.total_picks,
+        total_meters: Math.round(bucket.total_meters * 10) / 10,
+        avg_efficiency: Math.round(average(bucket.efficiencies) * 10) / 10,
+        avg_running_efficiency: Math.round(average(bucket.runningEfficiencies) * 10) / 10,
+        avg_weaver_efficiency: Math.round(average(bucket.weaverEfficiencies) * 10) / 10,
+        total_runningtime: bucket.runningtime,
+        total_stopstime: bucket.stopstime,
+        total_stops: bucket.total_stops,
+        warp_stops: bucket.warp_stops,
+        filling_stops: bucket.filling_stops,
+        other_stops: bucket.other_stops,
+        loom_count: bucket.machines.size,
+        date: bucket.date,
+        shift: bucket.shift,
+      };
+    }).sort((a, b) => b.date.localeCompare(a.date) || a.shift.localeCompare(b.shift) || a.weaver_id - b.weaver_id);
+
+    return res.json({
+      weaver_report: weaverReport,
+      source: 'public.weaver_assignments + public.daily_shift_summary',
       live_status: false,
     });
-    if (!start_date || !end_date || start_date === end_date || date) {
-      const assignmentReport = await getWeaverReports(factoryId, { date, shiftCode: shift });
-      const weaverReport = assignmentReport.rows.map((row) => ({
-        name: row.weaver?.name || 'Unknown Weaver',
-        weaver_name: row.weaver?.name || 'Unknown Weaver',
-        employee_id: row.weaver?.employee_id || null,
-        loom_group: row.group?.name || null,
-        assigned_looms: row.group?.looms || [],
-        total_assigned_loom_count: row.total_loom_count || 0,
-        current_running_loom_count: row.running_loom_count || 0,
-        current_stopped_loom_count: row.stopped_loom_count || 0,
-        unavailable_live_loom_count: row.unavailable_loom_count || 0,
-        stale_live_loom_count: row.stale_loom_count || 0,
-        date: row.date,
-        shift: row.shift,
-        allocation_note: row.allocation_note,
-      }));
-      return res.json({ weaver_report: weaverReport, source: assignmentReport.source, live_status: true });
-    }
-    const range = getDateRange({ date, startDate: start_date, endDate: end_date });
-    const assignmentReport = await getWeaverAssignmentHistoryReport(factoryId, { startDate: range.start, endDate: range.end, shiftCode: shift });
-    res.json({ weaver_report: assignmentReport.rows, source: assignmentReport.source, live_status: true });
   } catch (error) {
     console.error('Weaver report error:', error);
     res.status(500).json({ error: 'Failed to generate weaver report' });
