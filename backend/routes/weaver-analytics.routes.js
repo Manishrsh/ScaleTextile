@@ -1,11 +1,22 @@
 const express = require('express');
 const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
-const { getAssignments, getGroups, getLiveMonitoring, getShifts } = require('../services/weaverAssignmentService');
+const { getAssignments, getLiveMonitoring, getShifts, getWeavers } = require('../services/weaverAssignmentService');
+const readModels = require('../services/simplifiedReadModelService');
 
 router.use(authenticateUser);
 
 const getFactoryId = (user) => user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id ?? null;
+
+const averageEfficiency = (rows) => {
+  const values = rows.map((row) => Number(row.efficiency)).filter((value) => value > 0);
+  return values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : 0;
+};
+const sumField = (rows, field) => rows.reduce((sum, row) => sum + (Number(row[field]) || 0), 0);
+const snapshotTimeLabel = (value) => {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Shift snapshot' : parsed.toISOString().slice(11, 16);
+};
 
 // GET /api/analytics/weaver-performance
 router.get('/weaver-performance', async (req, res) => {
@@ -19,50 +30,69 @@ router.get('/weaver-performance', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view analytics' });
 
     const shifts = await getShifts(factoryId);
-    const shiftId = shifts.find((item) => item.shift_code === shift)?.id;
-    if (!shiftId) return res.status(404).json({ error: 'Shift not found in this factory' });
-    const assignments = await getAssignments({ factoryId, date, shiftId, weaverId, includeInactive: false, limit: 500 });
-    const live = await getLiveMonitoring(factoryId);
-    const rows = assignments.map((assignment) => {
-      const groupRows = live.filter((loom) => loom.loom_group?.id === assignment.loom_group_id);
-      const efficiencyRows = groupRows.filter((loom) => loom.efficiency > 0);
-      return {
-        interval: 'Current group snapshot',
-        efficiency: efficiencyRows.length ? Math.round(efficiencyRows.reduce((sum, loom) => sum + loom.efficiency, 0) / efficiencyRows.length) : 0,
-        production: groupRows.reduce((sum, loom) => sum + loom.picks, 0),
-        stops: groupRows.reduce((sum, loom) => sum + loom.stops, 0),
-        weaver_id: assignment.weaver_id,
-        weaver_name: assignment.weaver?.name || null,
-        group_id: assignment.loom_group_id,
-        group_name: assignment.loom_group?.name || null,
-        allocation_note: 'Group-level snapshot only. No individual Loom allocation or Weaver production attribution is assumed.',
-      };
-    });
-    res.json({ data: rows, source: 'public.weaver_assignments + public.live_data' });
+    const shiftTiming = shifts.find((item) => item.shift_code === shift);
+    if (!shiftTiming) return res.status(404).json({ error: 'Shift not found in this factory' });
 
+    const [assignments, weavers] = await Promise.all([
+      getAssignments({ factoryId, date, shiftKey: shift, weaverId, includeInactive: false, limit: 500 }),
+      getWeavers(factoryId),
+    ]);
+    const weaver = weavers.find((item) => item.id === weaverId) || null;
+    const weaverMeta = {
+      weaver_id: weaverId,
+      weaver_name: weaver?.name || null,
+      employee_id: weaver?.employee_id || null,
+    };
+    const assignedMachines = [...new Set(assignments.map((assignment) => assignment.machine_key).filter(Boolean))].sort();
+    const base = { date, shift, assigned_machine_keys: assignedMachines, ...weaverMeta };
+
+    if (!assignedMachines.length) {
+      return res.json({ data: [], source: 'public.weaver_assignments', ...base });
+    }
+
+    const assignedSet = new Set(assignedMachines);
+    const summaryRows = (await readModels.getSummaryRows({ date, shift }))
+      .filter((row) => assignedSet.has(row.machine));
+    if (summaryRows.length) {
+      const bySnapshot = new Map();
+      summaryRows.forEach((row) => {
+        const snapshot = row.snapshot_time || row.time;
+        const parsed = snapshot ? new Date(snapshot) : null;
+        const key = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : 'shift';
+        bySnapshot.set(key, [...(bySnapshot.get(key) || []), row]);
+      });
+      const windowLabel = `${String(shiftTiming.start_time).slice(0, 5)}–${String(shiftTiming.end_time).slice(0, 5)}`;
+      const rows = [...bySnapshot.entries()]
+        .sort(([a], [b]) => String(a).localeCompare(String(b)))
+        .map(([snapshot, bucket]) => ({
+          interval: bySnapshot.size === 1 ? `Shift ${shift} (${windowLabel})` : `Snapshot ${snapshotTimeLabel(snapshot)}`,
+          efficiency: averageEfficiency(bucket),
+          production: sumField(bucket, 'picks'),
+          stops: sumField(bucket, 'stops'),
+          machine_count: bucket.length,
+          source: 'public.daily_shift_summary',
+          ...base,
+        }));
+      return res.json({ data: rows, source: 'public.weaver_assignments + public.daily_shift_summary', ...base });
+    }
+
+    const liveRows = (await getLiveMonitoring(factoryId)).filter((loom) => assignedSet.has(loom.machine));
+    const rows = liveRows.length
+      ? [{
+        interval: 'Current snapshot',
+        efficiency: averageEfficiency(liveRows),
+        production: sumField(liveRows, 'picks'),
+        stops: sumField(liveRows, 'stops'),
+        machine_count: liveRows.length,
+        source: 'public.live_data',
+        ...base,
+      }]
+      : [];
+    return res.json({ data: rows, source: 'public.weaver_assignments + public.live_data', ...base });
   } catch (error) {
     console.error('Weaver analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch weaver analytics' });
   }
 });
-
-function generateEmptyIntervals(shiftWindow) {
-  const intervals = [];
-  for (let i = 0; i < 4; i++) {
-    const start = new Date(shiftWindow.start.getTime() + i * 2 * 60 * 60 * 1000);
-    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-    const startStr = start.toISOString().slice(11, 16);
-    const endStr = end.toISOString().slice(11, 16);
-
-    intervals.push({
-      label: `${startStr}-${endStr}`,
-      start,
-      efficiency: 0,
-      production: 0,
-      stops: 0
-    });
-  }
-  return intervals;
-}
 
 module.exports = router;
