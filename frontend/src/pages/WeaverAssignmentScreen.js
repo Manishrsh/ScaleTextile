@@ -43,9 +43,16 @@ function WeaverAssignmentScreen() {
       const assignmentResponse = selectedShift ? await axios.get(`${assignmentApi}/assignments`, {
         params: { date: activeFilters.date, shift_id: selectedShift.shift_code, limit: 500 }, withCredentials: true,
       }) : { data: { assignments: [] } };
+      const groupByMachine = new Map();
+      (groupResponse.data.groups || []).forEach((group) => {
+        (group.machine_keys || []).forEach((machineKey) => groupByMachine.set(String(machineKey), String(group.id)));
+      });
       const current = {};
       (assignmentResponse.data.assignments || []).forEach((assignment) => {
-        const groupId = String(assignment.loom_group_id);
+        const groupId = assignment.loom_group_id != null
+          ? String(assignment.loom_group_id)
+          : groupByMachine.get(String(assignment.machine_key ?? assignment.machine ?? ''));
+        if (!groupId) return;
         if (!current[groupId]) current[groupId] = [];
         if (assignment.weaver_id && !current[groupId].includes(String(assignment.weaver_id))) current[groupId].push(String(assignment.weaver_id));
       });
