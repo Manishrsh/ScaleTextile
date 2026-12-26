@@ -188,10 +188,10 @@ async function getAssignments({ machineKey, shiftKey, weaverId, date, startDate,
       AND (${shift == null} OR shift_key = ${shift})
       AND (${weaverId == null} OR weaver_id = ${Number(weaverId)})
       AND (${includeInactive} OR is_active = TRUE)
-      AND (${selectedDate == null} OR effective_from::date <= ${selectedDate}::date
-        AND (effective_to IS NULL OR effective_to::date >= ${selectedDate}::date))
-      AND (${start == null} OR COALESCE(effective_to, effective_from)::date >= ${start}::date)
-      AND (${end == null} OR effective_from::date <= ${end}::date)
+      AND (${selectedDate == null} OR (effective_from AT TIME ZONE 'UTC')::date <= ${selectedDate}::date
+        AND (effective_to IS NULL OR (effective_to AT TIME ZONE 'UTC')::date >= ${selectedDate}::date))
+      AND (${start == null} OR (COALESCE(effective_to, effective_from) AT TIME ZONE 'UTC')::date >= ${start}::date)
+      AND (${end == null} OR (effective_from AT TIME ZONE 'UTC')::date <= ${end}::date)
     ORDER BY effective_from DESC, id DESC
     LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}
   `;

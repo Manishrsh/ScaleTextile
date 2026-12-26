@@ -193,12 +193,12 @@ async function createAssignments({ factoryId, groupId, machineKeys = [], weaverI
       for (const weaver of ids.sort((a, b) => a - b)) {
         const identity = assignmentIdentityKey({ machineKey: machine, shiftKey: normalizedShift, weaverId: weaver, effectiveFrom });
         await tx.$queryRawUnsafe(`WITH assignment_lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext($1)::bigint)) SELECT 1::integer AS locked FROM assignment_lock FOR UPDATE`, identity);
-        const existing = await tx.$queryRawUnsafe(`SELECT id FROM public.weaver_assignments WHERE machine_key = $1 AND shift_key = $2 AND weaver_id = $3 AND effective_from::date = $4::date LIMIT 1 FOR UPDATE`, machine, normalizedShift, weaver, effectiveFrom);
+        const existing = await tx.$queryRawUnsafe(`SELECT id FROM public.weaver_assignments WHERE machine_key = $1 AND shift_key = $2 AND weaver_id = $3::integer AND (effective_from AT TIME ZONE 'UTC')::date = $4::date LIMIT 1 FOR UPDATE`, machine, normalizedShift, weaver, effectiveFrom);
         if (existing[0]) {
-          const updated = await tx.$queryRawUnsafe(`UPDATE public.weaver_assignments SET effective_to = $1, is_active = $2, assigned_by = $3, updated_at = now() WHERE id = $4 RETURNING *`, effectiveTo, isActive !== false, auditUser, existing[0].id);
+          const updated = await tx.$queryRawUnsafe(`UPDATE public.weaver_assignments SET effective_to = $1::timestamptz, is_active = $2, assigned_by = $3::integer, updated_at = now() WHERE id = $4::bigint RETURNING *`, effectiveTo, isActive !== false, auditUser, existing[0].id);
           result.push(updated[0]);
         } else {
-          const inserted = await tx.$queryRawUnsafe(`INSERT INTO public.weaver_assignments (machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by) VALUES ($1, $2, $3, $4::timestamptz, $5, $6, $7) RETURNING *`, machine, normalizedShift, weaver, effectiveAt, effectiveTo, isActive !== false, auditUser);
+          const inserted = await tx.$queryRawUnsafe(`INSERT INTO public.weaver_assignments (machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by) VALUES ($1, $2, $3::integer, $4::timestamptz, $5::timestamptz, $6, $7::integer) RETURNING *`, machine, normalizedShift, weaver, effectiveAt, effectiveTo, isActive !== false, auditUser);
           result.push(inserted[0]);
         }
       }
@@ -210,24 +210,27 @@ async function createAssignments({ factoryId, groupId, machineKeys = [], weaverI
 
 async function updateAssignment({ factoryId, assignmentId, changes, user }) {
   const id = String(assignmentId);
+  if (!/^\d+$/.test(id)) throw Object.assign(new Error('Assignment not found'), { status: 404 });
   const fields = []; const values = [];
   const add = (name, value, cast = '') => { values.push(value); fields.push(`${name} = $${values.length}${cast}`); };
   if (changes.machine_key !== undefined) add('machine_key', normalizeMachine(changes.machine_key));
   if (changes.shift_key !== undefined || changes.shift_id !== undefined) add('shift_key', normalizeShift(changes.shift_key ?? changes.shift_id));
-  if (changes.weaver_id !== undefined) add('weaver_id', asId(changes.weaver_id));
+  if (changes.weaver_id !== undefined) add('weaver_id', asId(changes.weaver_id), '::integer');
   if (changes.effective_from !== undefined) add('effective_from', changes.effective_from, '::timestamptz');
   if (changes.effective_to !== undefined) add('effective_to', changes.effective_to || null, '::timestamptz');
   if (changes.is_active !== undefined) add('is_active', Boolean(changes.is_active));
   if (!fields.length) throw Object.assign(new Error('No supported assignment fields'), { status: 400 });
-  add('assigned_by', asId(user?.id ?? user?._id));
+  add('assigned_by', asId(user?.id ?? user?._id), '::integer');
   fields.push('updated_at = now()');
-  const rows = await prisma.$queryRawUnsafe(`UPDATE public.weaver_assignments SET ${fields.join(', ')} WHERE id = $${values.length + 1} RETURNING *`, ...values, id);
+  const rows = await prisma.$queryRawUnsafe(`UPDATE public.weaver_assignments SET ${fields.join(', ')} WHERE id = $${values.length + 1}::bigint RETURNING *`, ...values, id);
   if (!rows[0]) throw Object.assign(new Error('Assignment not found'), { status: 404 });
   return jsonSafe(rows[0]);
 }
 
 async function endAssignment(_factoryId, assignmentId) {
-  const rows = await prisma.$queryRaw`UPDATE public.weaver_assignments SET is_active = FALSE, effective_to = now(), updated_at = now() WHERE id = ${String(assignmentId)} RETURNING *`;
+  const id = String(assignmentId);
+  if (!/^\d+$/.test(id)) throw Object.assign(new Error('Assignment not found'), { status: 404 });
+  const rows = await prisma.$queryRawUnsafe(`UPDATE public.weaver_assignments SET is_active = FALSE, effective_to = now(), updated_at = now() WHERE id = $1::bigint RETURNING *`, id);
   if (!rows[0]) throw Object.assign(new Error('Assignment not found'), { status: 404 });
   return jsonSafe(rows[0]);
 }
