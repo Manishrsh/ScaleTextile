@@ -350,3 +350,4 @@ CREATE TABLE IF NOT EXISTS settings (
     whatsapp JSONB DEFAULT '{"enabled":false,"phone_numbers":[]}'::jsonb,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+CREATE UNIQUE INDEX IF NOT EXISTS settings_factory_id_key ON settings(factory_id);
