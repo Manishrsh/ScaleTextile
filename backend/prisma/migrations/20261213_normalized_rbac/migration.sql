@@ -4,6 +4,7 @@ ALTER TABLE permissions ADD COLUMN IF NOT EXISTS code VARCHAR(150);
 ALTER TABLE permissions ADD COLUMN IF NOT EXISTS action VARCHAR(30) NOT NULL DEFAULT 'legacy';
 UPDATE permissions SET code = 'legacy:' || id::text WHERE code IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS permissions_code_key ON permissions(code);
+CREATE UNIQUE INDEX IF NOT EXISTS permissions_name_key ON permissions(name);
 ALTER TABLE permissions ALTER COLUMN code SET NOT NULL;
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 

@@ -10,18 +10,18 @@ datasource db {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model alerts {
-  id            Int       @id @default(autoincrement())
+  id            Int          @id @default(autoincrement())
   factory_id    Int
-  type          String    @db.VarChar(50)
-  severity      String?   @default("medium") @db.VarChar(20)
+  type          String       @db.VarChar(50)
+  severity      String?      @default("medium") @db.VarChar(20)
   message       String
   loom_id       Int?
   compressor_id Int?
-  is_resolved   Boolean?  @default(false)
-  resolved_at   DateTime? @db.Timestamptz(6)
-  created_at    DateTime? @default(now()) @db.Timestamptz(6)
-  factories     factories  @relation(fields: [factory_id], references: [id], onDelete: Cascade)
-  looms         looms?     @relation("alert_loom", fields: [loom_id], references: [id], onDelete: SetNull)
+  is_resolved   Boolean?     @default(false)
+  resolved_at   DateTime?    @db.Timestamptz(6)
+  created_at    DateTime?    @default(now()) @db.Timestamptz(6)
+  factories     factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  looms         looms?       @relation("alert_loom", fields: [loom_id], references: [id], onDelete: SetNull)
   compressors   compressors? @relation("alert_compressor", fields: [compressor_id], references: [id], onDelete: SetNull)
 
   @@index([factory_id, created_at(sort: Desc)], map: "idx_alerts_factory_ts")
@@ -82,10 +82,10 @@ model beams {
   status           String?   @default("available") @db.VarChar(20)
   assigned_loom_id Int?
   created_at       DateTime? @default(now()) @db.Timestamptz(6)
-  orders           orders?    @relation(fields: [order_id], references: [id], onDelete: SetNull)
-  factories        factories  @relation(fields: [factory_id], references: [id], onDelete: Cascade)
-  looms            looms?     @relation("beam_assigned_loom", fields: [assigned_loom_id], references: [id], onDelete: SetNull)
-  beam_looms       looms[]    @relation("loom_beam")
+  orders           orders?   @relation(fields: [order_id], references: [id], onDelete: SetNull)
+  factories        factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  looms            looms?    @relation("beam_assigned_loom", fields: [assigned_loom_id], references: [id], onDelete: SetNull)
+  beam_looms       looms[]   @relation("loom_beam")
 
   @@index([status], map: "idx_beams_status")
 }
@@ -93,14 +93,14 @@ model beams {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model compressor_logs {
-  id              Int      @id @default(autoincrement())
+  id              Int         @id @default(autoincrement())
   compressor_id   Int
   factory_id      Int
-  timestamp       DateTime @default(now()) @db.Timestamptz(6)
-  pressure        Decimal? @db.Decimal(8, 2)
+  timestamp       DateTime    @default(now()) @db.Timestamptz(6)
+  pressure        Decimal?    @db.Decimal(8, 2)
   runtime_minutes Int?
-  energy_kwh      Decimal? @db.Decimal(10, 2)
-  status          String?  @db.VarChar(20)
+  energy_kwh      Decimal?    @db.Decimal(10, 2)
+  status          String?     @db.VarChar(20)
   compressors     compressors @relation(fields: [compressor_id], references: [id], onDelete: Cascade)
   factories       factories   @relation(fields: [factory_id], references: [id], onDelete: Cascade)
 
@@ -111,38 +111,40 @@ model compressor_logs {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model compressors {
-  id                Int       @id @default(autoincrement())
-  compressor_number String    @db.VarChar(50)
+  id                Int               @id @default(autoincrement())
+  compressor_number String            @db.VarChar(50)
   factory_id        Int
-  status            String?   @default("stopped") @db.VarChar(20)
-  current_pressure  Decimal?  @db.Decimal(8, 2)
-  target_pressure   Decimal?  @db.Decimal(8, 2)
-  runtime_hours     Decimal?  @default(0) @db.Decimal(10, 2)
-  last_maintenance  DateTime? @db.Timestamptz(6)
-  next_maintenance  DateTime? @db.Timestamptz(6)
-  is_active         Boolean?  @default(true)
-  created_at        DateTime? @default(now()) @db.Timestamptz(6)
-  factories         factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
-  alerts            alerts[] @relation("alert_compressor")
+  status            String?           @default("stopped") @db.VarChar(20)
+  current_pressure  Decimal?          @db.Decimal(8, 2)
+  target_pressure   Decimal?          @db.Decimal(8, 2)
+  runtime_hours     Decimal?          @default(0) @db.Decimal(10, 2)
+  last_maintenance  DateTime?         @db.Timestamptz(6)
+  next_maintenance  DateTime?         @db.Timestamptz(6)
+  is_active         Boolean?          @default(true)
+  created_at        DateTime?         @default(now()) @db.Timestamptz(6)
+  factories         factories         @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  alerts            alerts[]          @relation("alert_compressor")
   compressor_logs   compressor_logs[]
-  power_logs        power_logs[] @relation("power_compressor")
+  power_logs        power_logs[]      @relation("power_compressor")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model employees {
-  id          Int       @id @default(autoincrement())
-  employee_id String    @db.VarChar(50)
-  name        String    @db.VarChar(100)
+  id          Int           @id @default(autoincrement())
+  employee_id String        @db.VarChar(50)
+  name        String        @db.VarChar(100)
   factory_id  Int
-  type        String    @db.VarChar(30)
-  phone       String?   @db.VarChar(30)
-  email       String?   @db.VarChar(255)
-  shift       String?   @db.VarChar(10)
-  is_active   Boolean?  @default(true)
-  hired_date  DateTime? @db.Date
-  created_at  DateTime? @default(now()) @db.Timestamptz(6)
-  factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  role_id     Int?
+  type        String        @db.VarChar(30)
+  phone       String?       @db.VarChar(30)
+  email       String?       @db.VarChar(255)
+  shift       String?       @db.VarChar(10)
+  is_active   Boolean?      @default(true)
+  hired_date  DateTime?     @db.Date
+  created_at  DateTime?     @default(now()) @db.Timestamptz(6)
+  factories   factories     @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  roles       roles?        @relation(fields: [role_id], references: [id], onDelete: SetNull)
   attendance  attendance[]
   loom_groups loom_groups[]
   looms       looms[]
@@ -150,21 +152,22 @@ model employees {
 
   @@index([employee_id], map: "idx_employees_emp_id")
   @@index([factory_id], map: "idx_employees_factory")
+  @@index([role_id], map: "idx_employees_role")
 }
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model factories {
-  id              Int       @id @default(autoincrement())
-  name            String    @db.VarChar(100)
-  code            String    @db.VarChar(50)
-  location        String?   @db.VarChar(255)
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(100)
+  code            String            @db.VarChar(50)
+  location        String?           @db.VarChar(255)
   owner_id        Int?
-  total_looms     Int?      @default(0)
-  total_employees Int?      @default(0)
-  is_active       Boolean?  @default(true)
-  created_at      DateTime? @default(now()) @db.Timestamptz(6)
-  users           users? @relation("factory_owner", fields: [owner_id], references: [id], onDelete: SetNull)
-  factory_users   users[] @relation("user_factory")
+  total_looms     Int?              @default(0)
+  total_employees Int?              @default(0)
+  is_active       Boolean?          @default(true)
+  created_at      DateTime?         @default(now()) @db.Timestamptz(6)
+  users           users?            @relation("factory_owner", fields: [owner_id], references: [id], onDelete: SetNull)
+  factory_users   users[]           @relation("user_factory")
   alerts          alerts[]
   articles        articles[]
   attendance      attendance[]
@@ -187,13 +190,13 @@ model factories {
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model humidity_logs {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   factory_id  Int
-  timestamp   DateTime @default(now()) @db.Timestamptz(6)
-  humidity    Decimal  @db.Decimal(5, 2)
-  temperature Decimal  @db.Decimal(5, 2)
-  sensor_id   String?  @db.VarChar(50)
-  location    String?  @db.VarChar(100)
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  humidity    Decimal   @db.Decimal(5, 2)
+  temperature Decimal   @db.Decimal(5, 2)
+  sensor_id   String?   @db.VarChar(50)
+  location    String?   @db.VarChar(100)
   factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
 
   @@index([factory_id, timestamp(sort: Desc)], map: "idx_humidity_logs_factory_ts")
@@ -220,32 +223,32 @@ model long_stops {
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model loom_groups {
-  id                     Int       @id @default(autoincrement())
-  name                   String    @db.VarChar(50)
+  id                     Int        @id @default(autoincrement())
+  name                   String     @db.VarChar(50)
   factory_id             Int
-  description            String?   @default("")
+  description            String?    @default("")
   assigned_employee_id   Int?
-  assigned_employee_name String?   @default("") @db.VarChar(100)
-  looms                  Int[]     @default([])
-  created_at             DateTime? @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime? @default(now()) @db.Timestamptz(6)
+  assigned_employee_name String?    @default("") @db.VarChar(100)
+  looms                  Int[]      @default([])
+  created_at             DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime?  @default(now()) @db.Timestamptz(6)
   employees              employees? @relation(fields: [assigned_employee_id], references: [id], onDelete: SetNull)
-  factories              factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  factories              factories  @relation(fields: [factory_id], references: [id], onDelete: Cascade)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model loom_logs {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   loom_id     Int
   factory_id  Int
-  timestamp   DateTime @default(now()) @db.Timestamptz(6)
-  status      String   @db.VarChar(20)
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  status      String    @db.VarChar(20)
   rpm         Int?
   picks       BigInt?
-  stop_reason String?  @db.VarChar(30)
-  efficiency  Decimal? @db.Decimal(5, 2)
-  shift       String?  @db.VarChar(5)
+  stop_reason String?   @db.VarChar(30)
+  efficiency  Decimal?  @db.Decimal(5, 2)
+  shift       String?   @db.VarChar(5)
   looms       looms     @relation(fields: [loom_id], references: [id], onDelete: Cascade)
   factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
 
@@ -257,33 +260,33 @@ model loom_logs {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model looms {
-  id                 Int       @id @default(autoincrement())
-  loom_number        String    @db.VarChar(50)
-  factory_id         Int
-  loom_group         String?   @db.VarChar(50)
-  article_id         Int?
-  order_id           Int?
-  beam_id            Int?
-  assigned_weaver_id Int?
-  status             String?   @default("offline") @db.VarChar(20)
-  rpm                Int?      @default(0)
-  efficiency         Decimal?  @default(0) @db.Decimal(5, 2)
-  current_picks      BigInt?   @default(0)
-  target_picks       BigInt?
-  is_active          Boolean?  @default(true)
-  last_online        DateTime? @db.Timestamptz(6)
-  created_at         DateTime? @default(now()) @db.Timestamptz(6)
-  articles           articles? @relation(fields: [article_id], references: [id], onDelete: SetNull)
-  orders             orders?   @relation(fields: [order_id], references: [id], onDelete: SetNull)
-  beams_looms_beam_idTobeams beams? @relation("loom_beam", fields: [beam_id], references: [id], onDelete: SetNull)
-  employees          employees? @relation(fields: [assigned_weaver_id], references: [id], onDelete: SetNull)
-  factories          factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
-  alerts             alerts[] @relation("alert_loom")
-  attendance         attendance[] @relation("attendance_loom")
-  assigned_beams     beams[] @relation("beam_assigned_loom")
-  loom_logs          loom_logs[]
-  long_stops         long_stops[]
-  power_logs         power_logs[] @relation("power_loom")
+  id                         Int          @id @default(autoincrement())
+  loom_number                String       @db.VarChar(50)
+  factory_id                 Int
+  loom_group                 String?      @db.VarChar(50)
+  article_id                 Int?
+  order_id                   Int?
+  beam_id                    Int?
+  assigned_weaver_id         Int?
+  status                     String?      @default("offline") @db.VarChar(20)
+  rpm                        Int?         @default(0)
+  efficiency                 Decimal?     @default(0) @db.Decimal(5, 2)
+  current_picks              BigInt?      @default(0)
+  target_picks               BigInt?
+  is_active                  Boolean?     @default(true)
+  last_online                DateTime?    @db.Timestamptz(6)
+  created_at                 DateTime?    @default(now()) @db.Timestamptz(6)
+  articles                   articles?    @relation(fields: [article_id], references: [id], onDelete: SetNull)
+  orders                     orders?      @relation(fields: [order_id], references: [id], onDelete: SetNull)
+  beams_looms_beam_idTobeams beams?       @relation("loom_beam", fields: [beam_id], references: [id], onDelete: SetNull)
+  employees                  employees?   @relation(fields: [assigned_weaver_id], references: [id], onDelete: SetNull)
+  factories                  factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  alerts                     alerts[]     @relation("alert_loom")
+  attendance                 attendance[] @relation("attendance_loom")
+  assigned_beams             beams[]      @relation("beam_assigned_loom")
+  loom_logs                  loom_logs[]
+  long_stops                 long_stops[]
+  power_logs                 power_logs[] @relation("power_loom")
 
   @@index([factory_id, loom_group], map: "idx_looms_factory_group")
   @@index([factory_id, assigned_weaver_id], map: "idx_looms_factory_weaver")
@@ -307,7 +310,7 @@ model orders {
   completion_date  DateTime? @db.Timestamptz(6)
   status           String?   @default("pending") @db.VarChar(20)
   created_at       DateTime? @default(now()) @db.Timestamptz(6)
-  articles         articles @relation(fields: [article_id], references: [id], onDelete: Cascade)
+  articles         articles  @relation(fields: [article_id], references: [id], onDelete: Cascade)
   factories        factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
   beams            beams[]
   looms            looms[]
@@ -317,27 +320,27 @@ model orders {
 }
 
 model permissions {
-  id          Int      @id @default(autoincrement())
-  name        String   @db.VarChar(100)
-  description String?  @default("")
-  is_active   Boolean? @default(true)
-  code        String   @unique @db.VarChar(150)
-  action      String   @default("legacy") @db.VarChar(30)
-  role_grants  role_permissions[]
-  menu_grants  menu_permissions[]
+  id          Int                @id @default(autoincrement())
+  name        String             @unique @db.VarChar(100)
+  description String?            @default("")
+  is_active   Boolean?           @default(true)
+  code        String             @unique @db.VarChar(150)
+  action      String             @default("legacy") @db.VarChar(30)
+  role_grants role_permissions[]
+  menu_grants menu_permissions[]
 }
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model menus {
-  id         Int      @id @default(autoincrement())
-  code       String   @db.VarChar(120)
-  name       String   @db.VarChar(100)
-  route      String?  @db.VarChar(255)
-  icon_key   String?  @db.VarChar(60)
-  parent_id  Int?
-  sort_order Int      @default(0)
-  is_active  Boolean  @default(true)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
+  id                Int                @id @default(autoincrement())
+  code              String             @db.VarChar(120)
+  name              String             @db.VarChar(100)
+  route             String?            @db.VarChar(255)
+  icon_key          String?            @db.VarChar(60)
+  parent_id         Int?
+  sort_order        Int                @default(0)
+  is_active         Boolean            @default(true)
+  created_at        DateTime           @default(now()) @db.Timestamptz(6)
   permission_grants menu_permissions[]
 
   @@index([parent_id, sort_order], map: "idx_menus_parent_order")
@@ -348,7 +351,7 @@ model menus {
 model role_permissions {
   role_id       Int
   permission_id Int
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
   role          roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
   permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
 
@@ -360,7 +363,7 @@ model role_permissions {
 model menu_permissions {
   menu_id       Int
   permission_id Int
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
   menu          menus       @relation(fields: [menu_id], references: [id], onDelete: Cascade)
   permission    permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
 
@@ -371,20 +374,20 @@ model menu_permissions {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model power_logs {
-  id            Int      @id @default(autoincrement())
+  id            Int          @id @default(autoincrement())
   factory_id    Int
-  timestamp     DateTime @default(now()) @db.Timestamptz(6)
+  timestamp     DateTime     @default(now()) @db.Timestamptz(6)
   phase_r       Json?
   phase_y       Json?
   phase_b       Json?
-  frequency     Decimal? @db.Decimal(6, 2)
-  total_kwh     Decimal? @db.Decimal(12, 2)
+  frequency     Decimal?     @db.Decimal(6, 2)
+  total_kwh     Decimal?     @db.Decimal(12, 2)
   loom_id       Int?
   compressor_id Int?
-  section       String?  @db.VarChar(50)
-  shift         String?  @db.VarChar(5)
-  factories     factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
-  looms         looms? @relation("power_loom", fields: [loom_id], references: [id], onDelete: SetNull)
+  section       String?      @db.VarChar(50)
+  shift         String?      @db.VarChar(5)
+  factories     factories    @relation(fields: [factory_id], references: [id], onDelete: Cascade)
+  looms         looms?       @relation("power_loom", fields: [loom_id], references: [id], onDelete: SetNull)
   compressors   compressors? @relation("power_compressor", fields: [compressor_id], references: [id], onDelete: SetNull)
 
   @@index([factory_id, timestamp(sort: Desc)], map: "idx_power_logs_factory_ts")
@@ -394,12 +397,12 @@ model power_logs {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model punch_logs {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   employee_id Int
   factory_id  Int
-  timestamp   DateTime @default(now()) @db.Timestamptz(6)
-  punch_type  String   @db.VarChar(10)
-  device_id   String?  @db.VarChar(50)
+  timestamp   DateTime  @default(now()) @db.Timestamptz(6)
+  punch_type  String    @db.VarChar(10)
+  device_id   String?   @db.VarChar(50)
   employees   employees @relation(fields: [employee_id], references: [id], onDelete: Cascade)
   factories   factories @relation(fields: [factory_id], references: [id], onDelete: Cascade)
 
@@ -426,27 +429,27 @@ model raw_data {
 
 /// Simplified single-source-of-truth live machine read model.
 model live_data {
-  machine_key        String   @id
+  machine_key        String    @id
   source_id          Int?
   weaver_id          Int?
   current_shift_key  String?
-  article            String   @default("General")
-  status             String   @default("stopped") @db.VarChar(20)
-  speed              Decimal  @default(0) @db.Decimal(14, 2)
-  efficiency         Decimal  @default(0) @db.Decimal(8, 2)
-  running_efficiency Decimal  @default(0) @db.Decimal(8, 2)
-  weaver_efficiency  Decimal  @default(0) @db.Decimal(8, 2)
-  runningtime        Int      @default(0)
-  stopstime          Int      @default(0)
-  picks              BigInt   @default(0)
-  meters             Decimal  @default(0) @db.Decimal(14, 2)
-  stops              Int      @default(0)
-  warp               Int      @default(0)
-  filling            Int      @default(0)
-  other              Int      @default(0)
-  raw_payload        Json     @default("{}")
+  article            String    @default("General")
+  status             String    @default("stopped") @db.VarChar(20)
+  speed              Decimal   @default(0) @db.Decimal(14, 2)
+  efficiency         Decimal   @default(0) @db.Decimal(8, 2)
+  running_efficiency Decimal   @default(0) @db.Decimal(8, 2)
+  weaver_efficiency  Decimal   @default(0) @db.Decimal(8, 2)
+  runningtime        Int       @default(0)
+  stopstime          Int       @default(0)
+  picks              BigInt    @default(0)
+  meters             Decimal   @default(0) @db.Decimal(14, 2)
+  stops              Int       @default(0)
+  warp               Int       @default(0)
+  filling            Int       @default(0)
+  other              Int       @default(0)
+  raw_payload        Json      @default("{}")
   snapshot_time      DateTime? @db.Timestamptz(6)
-  updated_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([status, updated_at(sort: Desc)], map: "idx_live_data_status_updated")
   @@index([current_shift_key, machine_key], map: "idx_live_data_shift_machine")
@@ -455,34 +458,34 @@ model live_data {
 
 /// Daily, shift-wise historical read model used by all analytics and exports.
 model daily_shift_summary {
-  snapshot_date      DateTime @db.Date
-  logical_date       DateTime @db.Date
+  snapshot_date      DateTime  @db.Date
+  logical_date       DateTime  @db.Date
   machine_key        String
   shift_key          String
   weaver_id          Int?
   source_id          Int
   snapshot_time      DateTime? @db.Timestamptz(6)
-  article            String   @default("General")
-  status             String   @default("stopped") @db.VarChar(20)
-  speed              Decimal  @default(0) @db.Decimal(14, 2)
-  efficiency         Decimal  @default(0) @db.Decimal(8, 2)
-  running_efficiency Decimal  @default(0) @db.Decimal(8, 2)
-  weaver_efficiency  Decimal  @default(0) @db.Decimal(8, 2)
-  runningtime        Int      @default(0)
-  stopstime          Int      @default(0)
-  picks              BigInt   @default(0)
-  meters             Decimal  @default(0) @db.Decimal(14, 2)
-  stops              Int      @default(0)
-  warp               Int      @default(0)
-  warptime           Int      @default(0)
-  warpcmpx           Decimal  @default(0) @db.Decimal(14, 2)
-  filling            Int      @default(0)
-  fillingtime        Int      @default(0)
-  fillingcmpx        Decimal  @default(0) @db.Decimal(14, 2)
-  other              Int      @default(0)
-  othertime          Int      @default(0)
-  othercmpx          Decimal  @default(0) @db.Decimal(14, 2)
-  refreshed_at       DateTime @default(now()) @db.Timestamptz(6)
+  article            String    @default("General")
+  status             String    @default("stopped") @db.VarChar(20)
+  speed              Decimal   @default(0) @db.Decimal(14, 2)
+  efficiency         Decimal   @default(0) @db.Decimal(8, 2)
+  running_efficiency Decimal   @default(0) @db.Decimal(8, 2)
+  weaver_efficiency  Decimal   @default(0) @db.Decimal(8, 2)
+  runningtime        Int       @default(0)
+  stopstime          Int       @default(0)
+  picks              BigInt    @default(0)
+  meters             Decimal   @default(0) @db.Decimal(14, 2)
+  stops              Int       @default(0)
+  warp               Int       @default(0)
+  warptime           Int       @default(0)
+  warpcmpx           Decimal   @default(0) @db.Decimal(14, 2)
+  filling            Int       @default(0)
+  fillingtime        Int       @default(0)
+  fillingcmpx        Decimal   @default(0) @db.Decimal(14, 2)
+  other              Int       @default(0)
+  othertime          Int       @default(0)
+  othercmpx          Decimal   @default(0) @db.Decimal(14, 2)
+  refreshed_at       DateTime  @default(now()) @db.Timestamptz(6)
 
   @@id([snapshot_date, logical_date, machine_key, shift_key, source_id])
   @@index([logical_date, machine_key, shift_key], map: "idx_daily_shift_summary_date_machine_shift")
@@ -492,16 +495,16 @@ model daily_shift_summary {
 
 /// Effective-dated machine/shift to weaver assignments.
 model weaver_assignments {
-  id            BigInt   @id @default(autoincrement())
-  machine_key   String
-  shift_key     String
-  weaver_id     Int
-  effective_from DateTime @db.Timestamptz(6)
+  id             BigInt    @id @default(autoincrement())
+  machine_key    String
+  shift_key      String
+  weaver_id      Int
+  effective_from DateTime  @db.Timestamptz(6)
   effective_to   DateTime? @db.Timestamptz(6)
-  is_active     Boolean  @default(true)
-  assigned_by   Int?
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+  is_active      Boolean   @default(true)
+  assigned_by    Int?
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([machine_key, shift_key, is_active, effective_from(sort: Desc)], map: "idx_weaver_assignments_machine_shift_active")
   @@index([weaver_id, effective_from(sort: Desc)], map: "idx_weaver_assignments_weaver")
@@ -616,6 +619,7 @@ model raw_data_aircon_hourly_summary {
 model raw_data_shift_performance_refresh_queue {
   snapshot_date String
   enqueued_at   DateTime @default(now()) @db.Timestamptz(6)
+
   @@ignore
 }
 
@@ -656,13 +660,14 @@ model raw_data_shift_performance_summary {
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model roles {
-  id          Int       @id @default(autoincrement())
-  name        String    @db.VarChar(50)
-  permissions Json?     @default("{\"apis\": [], \"menus\": []}")
-  description String?
-  created_at  DateTime? @default(now()) @db.Timestamptz(6)
-  is_active   Boolean   @default(true)
-  users       users[]
+  id                Int                @id @default(autoincrement())
+  name              String             @db.VarChar(50)
+  permissions       Json?              @default("{\"apis\": [], \"menus\": []}")
+  description       String?
+  created_at        DateTime?          @default(now()) @db.Timestamptz(6)
+  is_active         Boolean            @default(true)
+  users             users[]
+  employees         employees[]
   permission_grants role_permissions[]
 }
 
@@ -692,22 +697,22 @@ model user_sessions {
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model users {
-  id         Int       @id @default(autoincrement())
-  user_id    String    @db.VarChar(50)
-  email      String    @db.VarChar(255)
-  password   String?   @db.VarChar(255)
-  name       String    @db.VarChar(100)
-  picture    String?
-  google_id  String?   @db.VarChar(100)
-  role_id    Int
-  factory_id Int?
-  phone      String?   @db.VarChar(30)
-  is_active  Boolean?  @default(true)
-  created_at DateTime? @default(now()) @db.Timestamptz(6)
-  updated_at DateTime? @default(now()) @db.Timestamptz(6)
-  roles      roles     @relation(fields: [role_id], references: [id], onUpdate: NoAction)
-  factories_users_factory_idTofactories factories? @relation("user_factory", fields: [factory_id], references: [id], onDelete: SetNull)
-  owned_factories factories[] @relation("factory_owner")
+  id                                    Int         @id @default(autoincrement())
+  user_id                               String      @db.VarChar(50)
+  email                                 String      @db.VarChar(255)
+  password                              String?     @db.VarChar(255)
+  name                                  String      @db.VarChar(100)
+  picture                               String?
+  google_id                             String?     @db.VarChar(100)
+  role_id                               Int
+  factory_id                            Int?
+  phone                                 String?     @db.VarChar(30)
+  is_active                             Boolean?    @default(true)
+  created_at                            DateTime?   @default(now()) @db.Timestamptz(6)
+  updated_at                            DateTime?   @default(now()) @db.Timestamptz(6)
+  roles                                 roles       @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  factories_users_factory_idTofactories factories?  @relation("user_factory", fields: [factory_id], references: [id], onDelete: SetNull)
+  owned_factories                       factories[] @relation("factory_owner")
 
   @@index([email], map: "idx_users_email")
   @@index([factory_id], map: "idx_users_factory_id")
@@ -740,6 +745,7 @@ model loom_daily_efficiency_refresh_queue {
   factory_id   Int
   summary_date DateTime @db.Date
   enqueued_at  DateTime @default(now()) @db.Timestamptz(6)
+
   @@ignore
 }
 
@@ -783,6 +789,7 @@ model raw_data_long_stop_event_summary {
 model raw_data_long_stop_refresh_queue {
   snapshot_date String
   enqueued_at   DateTime @default(now()) @db.Timestamptz(6)
+
   @@ignore
 }
 
@@ -806,6 +813,7 @@ model raw_data_shift_daily_summary {
 model raw_data_shift_refresh_queue {
   snapshot_date String
   enqueued_at   DateTime @default(now()) @db.Timestamptz(6)
+
   @@ignore
 }
 
@@ -847,5 +855,6 @@ model weaver_efficiency_refresh_queue {
   factory_id   Int
   summary_date DateTime @db.Date
   enqueued_at  DateTime @default(now()) @db.Timestamptz(6)
+
   @@ignore
 }

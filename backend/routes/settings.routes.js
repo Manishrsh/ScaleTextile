@@ -100,44 +100,72 @@ router.put('/', checkRole(), async (req, res) => {
   try {
     const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+    const numericFactoryId = Number(factoryId);
+    if (!Number.isInteger(numericFactoryId) || numericFactoryId < 1) return res.status(403).json({ error: 'Factory scope is invalid' });
 
-    let settings = await Settings.findOne({ factory_id: factoryId });
-
-    if (!settings) {
-      settings = new Settings({
-        factory_id: factoryId,
-        shift_timings: {
-          shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
-          shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
-          shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
-        }
+    const savedSettings = await prisma.$transaction(async (tx) => {
+      const current = await tx.settings.findUnique({ where: { factory_id: numericFactoryId } });
+      const shiftTimings = req.body.shift_timings
+        ? { ...(current?.shift_timings || {}), ...req.body.shift_timings }
+        : current?.shift_timings;
+      const data = {
+        shift_timings: shiftTimings,
+        thresholds: req.body.thresholds ? { ...(current?.thresholds || {}), ...req.body.thresholds } : current?.thresholds,
+        whatsapp: req.body.whatsapp ? { ...(current?.whatsapp || {}), ...req.body.whatsapp } : current?.whatsapp,
+        updated_at: new Date(),
+      };
+      const saved = await tx.settings.upsert({
+        where: { factory_id: numericFactoryId },
+        create: { factory_id: numericFactoryId, ...data },
+        update: data,
       });
-    }
 
-    if (req.body.shift_timings) {
-      settings.shift_timings = { ...settings.shift_timings, ...req.body.shift_timings };
-      settings.markModified('shift_timings');
-    }
-    if (req.body.thresholds) {
-      settings.thresholds = { ...settings.thresholds, ...req.body.thresholds };
-      settings.markModified('thresholds');
-    }
-    if (req.body.whatsapp) {
-      settings.whatsapp = { ...settings.whatsapp, ...req.body.whatsapp };
-      settings.markModified('whatsapp');
-    }
-    if (req.body.color_coding) {
-      settings.color_coding = { ...settings.color_coding, ...req.body.color_coding };
-      settings.markModified('color_coding');
-    }
-    settings.updated_at = new Date();
+      if (req.body.shift_timings) {
+        const shifts = Object.entries(shiftTimings || {}).map(([key, timing]) => {
+          const shiftCode = key.replace(/^shift[_\s]*/i, '').trim().toUpperCase();
+          const timePattern = /^(?:[01]?\d|2[0-3]):[0-5]\d$/;
+          if (!shiftCode || !timing?.start || !timing?.end || !timePattern.test(timing.start) || !timePattern.test(timing.end)) {
+            throw Object.assign(new Error(`Invalid timing for ${key}`), { status: 400 });
+          }
+          return {
+            shift_code: shiftCode,
+            shift_name: timing.name || `Shift ${shiftCode}`,
+            start_time: new Date(`1970-01-01T${timing.start}:00.000Z`),
+            end_time: new Date(`1970-01-01T${timing.end}:00.000Z`),
+            description: timing.notes || null,
+          };
+        });
+        const existing = await tx.tbl_shift_master.findMany({ where: { factory_id: BigInt(numericFactoryId) } });
+        const savedCodes = new Set(shifts.map((shift) => shift.shift_code));
+        for (const shift of shifts) {
+          const match = existing.find((row) => row.shift_code.toUpperCase() === shift.shift_code);
+          if (match) {
+            await tx.tbl_shift_master.update({
+              where: { id: match.id },
+              data: { ...shift, is_active: true, updated_at: new Date() },
+            });
+          } else {
+            await tx.tbl_shift_master.create({
+              data: { ...shift, factory_id: BigInt(numericFactoryId) },
+            });
+          }
+        }
+        const removedIds = existing.filter((row) => row.is_active && !savedCodes.has(row.shift_code.toUpperCase())).map((row) => row.id);
+        if (removedIds.length) {
+          await tx.tbl_shift_master.updateMany({
+            where: { id: { in: removedIds } },
+            data: { is_active: false, updated_at: new Date() },
+          });
+        }
+      }
 
-    const savedSettings = await settings.save();
+      return saved;
+    });
     rawDataService.clearShiftSettingsCache(factoryId);
     res.json({ settings: savedSettings });
   } catch (error) {
     console.error('Update settings error:', error);
-    res.status(500).json({ error: 'Failed to update settings' });
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'Failed to update settings' });
   }
 });
 

@@ -36,10 +36,11 @@ const seconds = (value) => {
 
 async function getShifts(factoryId) {
   const rows = await prisma.tbl_shift_master.findMany({ where: { factory_id: BigInt(factoryId), is_active: true }, orderBy: { id: 'asc' } });
+  const formatTime = (value) => value instanceof Date ? value.toISOString().slice(11, 16) : String(value).slice(0, 5);
   return rows.map((row) => ({
     id: Number(row.id), factory_id: Number(row.factory_id), shift_name: row.shift_name,
     shift_code: String(row.shift_code || row.shift_name).replace(/^shift\s*/i, '').toUpperCase(),
-    start_time: String(row.start_time), end_time: String(row.end_time), description: row.description || null,
+    start_time: formatTime(row.start_time), end_time: formatTime(row.end_time), description: row.description || null,
   }));
 }
 

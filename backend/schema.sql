@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS employees (
     employee_id VARCHAR(50) NOT NULL UNIQUE,
     name VARCHAR(100) NOT NULL,
     factory_id INT NOT NULL REFERENCES factories(id) ON DELETE CASCADE,
+    role_id INT REFERENCES roles(id) ON DELETE SET NULL,
     type VARCHAR(30) NOT NULL CHECK (type IN ('weaver', 'supervisor', 'technician', 'other')),
     phone VARCHAR(30),
     email VARCHAR(255),
@@ -125,6 +126,7 @@ CREATE TABLE IF NOT EXISTS employees (
 );
 CREATE INDEX IF NOT EXISTS idx_employees_emp_id ON employees(employee_id);
 CREATE INDEX IF NOT EXISTS idx_employees_factory ON employees(factory_id);
+CREATE INDEX IF NOT EXISTS idx_employees_role ON employees(role_id);
 
 -- 9. Beams Table
 CREATE TABLE IF NOT EXISTS beams (

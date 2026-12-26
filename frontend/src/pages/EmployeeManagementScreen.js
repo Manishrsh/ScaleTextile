@@ -8,9 +8,12 @@ function EmployeeManagementScreen() {
   const [showForm, setShowForm] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [systemRoles, setSystemRoles] = useState([]);
+  const [rolesLoading, setRolesLoading] = useState(true);
+  const [rolesError, setRolesError] = useState('');
   const [formData, setFormData] = useState({
     name: '',
-    employee_id: '',
+    role_id: '',
     type: 'weaver',
     phone: '',
     email: '',
@@ -26,6 +29,7 @@ function EmployeeManagementScreen() {
 
   useEffect(() => {
     fetchEmployees();
+    fetchSystemRoles();
   }, []);
 
   const fetchEmployees = async () => {
@@ -34,6 +38,20 @@ function EmployeeManagementScreen() {
       setEmployees(response.data.employees || []);
     } catch (error) {
       console.error('Failed to fetch employees:', error);
+    }
+  };
+
+  const fetchSystemRoles = async () => {
+    try {
+      setRolesLoading(true);
+      setRolesError('');
+      const response = await axios.get(`${API_URL}/api/transactions/employee-roles`, { withCredentials: true });
+      setSystemRoles(response.data.roles || []);
+    } catch (error) {
+      console.error('Failed to fetch system roles:', error);
+      setRolesError(error.response?.data?.error || 'Unable to load system roles.');
+    } finally {
+      setRolesLoading(false);
     }
   };
 
@@ -51,7 +69,7 @@ function EmployeeManagementScreen() {
       setEditingEmployee(null);
       setFormData({
         name: '',
-        employee_id: '',
+        role_id: '',
         type: 'weaver',
         phone: '',
         email: '',
@@ -76,7 +94,7 @@ function EmployeeManagementScreen() {
     setEditingEmployee(emp);
     setFormData({
       name: emp.name,
-      employee_id: emp.employee_id,
+      role_id: emp.role_id?.id ?? emp.role_id?._id ?? emp.role_id ?? '',
       type: emp.type,
       phone: emp.phone || '',
       email: emp.email || '',
@@ -117,7 +135,7 @@ function EmployeeManagementScreen() {
             setEditingEmployee(null); 
             setFormData({
               name: '',
-              employee_id: '',
+              role_id: '',
               type: 'weaver',
               phone: '',
               email: '',
@@ -149,16 +167,21 @@ function EmployeeManagementScreen() {
               <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Employee ID</label>
-              <input type="text" required value={formData.employee_id} onChange={(e) => setFormData({...formData, employee_id: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Role</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Employee Type</label>
               <select value={formData.type} onChange={(e) => setFormData({...formData, type: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
                 <option value="weaver">Weaver</option>
                 <option value="supervisor">Supervisor</option>
                 <option value="technician">Technician</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">System Role</label>
+              <select required disabled={rolesLoading || systemRoles.length === 0} value={formData.role_id} onChange={(e) => setFormData({...formData, role_id: e.target.value})} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+                <option value="">{rolesLoading ? 'Loading roles...' : 'Select a system role'}</option>
+                {systemRoles.map((role) => <option key={role.id ?? role._id} value={role.id ?? role._id}>{role.name}</option>)}
+              </select>
+              {rolesError && <p className="mt-1 text-xs text-red-600">{rolesError}</p>}
+              {!rolesLoading && !rolesError && systemRoles.length === 0 && <p className="mt-1 text-xs text-gray-500">No active system roles available.</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
@@ -223,7 +246,8 @@ function EmployeeManagementScreen() {
             <tr>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">ID</th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Role</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee Type</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">System Role</th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
@@ -232,11 +256,12 @@ function EmployeeManagementScreen() {
           <tbody className="divide-y divide-slate-200">
             {employees.map((emp) => (
               <tr key={emp._id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-mono font-bold">{emp.employee_id}</td>
+                <td className="px-4 py-3 font-mono font-bold">{emp.id ?? emp._id}</td>
                 <td className="px-4 py-3">{emp.name}</td>
                 <td className="px-4 py-3">
                   <span className="px-2 py-1 rounded text-xs bg-blue-100 text-blue-800">{emp.type.toUpperCase()}</span>
                 </td>
+                <td className="px-4 py-3">{emp.role_id?.name || 'N/A'}</td>
                 <td className="px-4 py-3 text-sm">{emp.phone || 'N/A'}</td>
                 <td className="px-4 py-3 text-sm">{emp.email || 'N/A'}</td>
                 <td className="px-4 py-3">

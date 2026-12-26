@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const { randomUUID } = require('node:crypto');
 const { authenticateUser, checkRole, hasExplicitPermission } = require('../middleware/auth.middleware');
+const { prisma } = require('../db');
 const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
 const PunchLog = require('../models/PunchLog.model');
@@ -19,6 +21,20 @@ const parsePagination = (query) => {
   return { page, limit, skip: (page - 1) * limit };
 };
 
+router.get('/employee-roles', async (req, res) => {
+  try {
+    const roles = await prisma.roles.findMany({
+      where: { is_active: true },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ roles });
+  } catch (error) {
+    console.error('Get employee roles error:', error);
+    res.status(500).json({ error: 'Failed to fetch employee roles' });
+  }
+});
+
 // Get all employees
 router.get('/employees', async (req, res) => {
   try {
@@ -26,7 +42,7 @@ router.get('/employees', async (req, res) => {
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to view employees' });
     const { page, limit, skip } = parsePagination(req.query);
     const [employees, total] = await Promise.all([
-      Employee.find({ factory_id: factoryId }).sort({ id: 1 }).skip(skip).limit(limit),
+      Employee.find({ factory_id: factoryId }).populate('role_id', 'name').sort({ id: 1 }).skip(skip).limit(limit),
       Employee.countDocuments({ factory_id: factoryId }),
     ]);
     res.json({ employees, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
@@ -41,11 +57,26 @@ router.post('/employees', checkRole(), async (req, res) => {
   try {
     const factoryId = getFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to add employees' });
-    const { employee_id, name, type, phone, email, shift, is_active, hired_date } = req.body;
+    const { name, role_id, type, phone, email, shift, is_active, hired_date } = req.body;
     if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Employee name is required' });
-    const employeeData = { employee_id, name: name.trim(), type, phone, email, shift, is_active, hired_date, factory_id: factoryId };
-    const employee = await Employee.create(employeeData);
-    res.status(201).json({ employee });
+    const roleId = Number(role_id);
+    if (!Number.isInteger(roleId) || roleId < 1) return res.status(400).json({ error: 'A valid system role is required' });
+    const role = await prisma.roles.findFirst({ where: { id: roleId, is_active: true }, select: { id: true } });
+    if (!role) return res.status(400).json({ error: 'Selected system role is not active' });
+    const employeeData = Object.fromEntries(
+      Object.entries({ name: name.trim(), role_id: role.id, type, phone, email, shift, is_active, hired_date, factory_id: factoryId })
+        .filter(([, value]) => value !== undefined),
+    );
+    const employee = await prisma.$transaction(async (tx) => {
+      const created = await tx.employees.create({
+        data: { ...employeeData, employee_id: `pending-${randomUUID()}` },
+      });
+      return tx.employees.update({
+        where: { id: created.id },
+        data: { employee_id: String(created.id) },
+      });
+    });
+    res.status(201).json({ employee: { ...employee, _id: employee.id } });
   } catch (error) {
     console.error('Add employee error:', error);
     res.status(500).json({ error: 'Failed to add employee' });
@@ -59,8 +90,15 @@ router.put('/employees/:id', checkRole(), async (req, res) => {
     const employeeId = Number(req.params.id);
     if (!Number.isInteger(employeeId) || employeeId < 1) return res.status(400).json({ error: 'Invalid employee id' });
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required to update employees' });
-    const { name, type, phone, email, shift, is_active, hired_date } = req.body;
+    const { name, role_id, type, phone, email, shift, is_active, hired_date } = req.body;
     const updates = Object.fromEntries(Object.entries({ name, type, phone, email, shift, is_active, hired_date }).filter(([, value]) => value !== undefined));
+    if (role_id !== undefined) {
+      const roleId = Number(role_id);
+      if (!Number.isInteger(roleId) || roleId < 1) return res.status(400).json({ error: 'A valid system role is required' });
+      const role = await prisma.roles.findFirst({ where: { id: roleId, is_active: true }, select: { id: true } });
+      if (!role) return res.status(400).json({ error: 'Selected system role is not active' });
+      updates.role_id = role.id;
+    }
     const employee = await Employee.findOneAndUpdate(
       { _id: employeeId, factory_id: factoryId },
       updates,
