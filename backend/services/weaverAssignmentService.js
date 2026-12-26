@@ -34,13 +34,25 @@ const seconds = (value) => {
   return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 : null;
 };
 
+const DEFAULT_SHIFT_TIMINGS = {
+  shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+  shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+  shift_c: { name: 'Shift C', start: '22:00', end: '06:00' },
+};
+
 async function getShifts(factoryId) {
-  const rows = await prisma.tbl_shift_master.findMany({ where: { factory_id: BigInt(factoryId), is_active: true }, orderBy: { id: 'asc' } });
-  const formatTime = (value) => value instanceof Date ? value.toISOString().slice(11, 16) : String(value).slice(0, 5);
-  return rows.map((row) => ({
-    id: Number(row.id), factory_id: Number(row.factory_id), shift_name: row.shift_name,
-    shift_code: String(row.shift_code || row.shift_name).replace(/^shift\s*/i, '').toUpperCase(),
-    start_time: formatTime(row.start_time), end_time: formatTime(row.end_time), description: row.description || null,
+  const settings = await prisma.settings.findUnique({ where: { factory_id: Number(factoryId) } }).catch(() => null);
+  const timings = settings?.shift_timings && typeof settings.shift_timings === 'object'
+    ? { ...DEFAULT_SHIFT_TIMINGS, ...settings.shift_timings }
+    : DEFAULT_SHIFT_TIMINGS;
+  return Object.entries(timings).map(([key, timing], index) => ({
+    id: index + 1,
+    factory_id: Number(factoryId),
+    shift_name: timing?.name || key.replace(/[_-]/g, ' '),
+    shift_code: key.replace(/^shift[_\s-]*/i, '').toUpperCase(),
+    start_time: String(timing?.start || '').slice(0, 5),
+    end_time: String(timing?.end || '').slice(0, 5),
+    description: timing?.description || null,
   }));
 }
 
@@ -65,8 +77,18 @@ async function getCurrentShift(factoryId, at = new Date()) {
 }
 
 async function getGroups(factoryId) {
-  const rows = await prisma.loom_groups.findMany({ where: { factory_id: Number(factoryId) }, orderBy: { id: 'asc' } });
-  return rows.map((row) => ({ ...jsonSafe(row), id: Number(row.id), factory_id: Number(row.factory_id) }));
+  const [rows, looms] = await Promise.all([
+    prisma.loom_groups.findMany({ where: { factory_id: Number(factoryId) }, orderBy: { id: 'asc' } }),
+    prisma.looms.findMany({ where: { factory_id: Number(factoryId) }, select: { id: true, loom_number: true, loom_group: true } }),
+  ]);
+  return rows.map((row) => {
+    const loomIds = Array.isArray(row.looms) ? row.looms.map(Number).filter(Number.isInteger) : [];
+    const machineKeys = looms
+      .filter((loom) => (loomIds.length ? loomIds.includes(Number(loom.id)) : loom.loom_group === row.name))
+      .map((loom) => normalizeMachine(loom.loom_number))
+      .filter(Boolean);
+    return { ...jsonSafe(row), id: Number(row.id), factory_id: Number(row.factory_id), machine_keys: [...new Set(machineKeys)] };
+  });
 }
 
 async function getWeavers(factoryId) {
@@ -164,9 +186,9 @@ const assignmentIdentityKey = (identity) => {
 };
 
 async function createAssignments({ factoryId, groupId, machineKeys = [], weaverIds, shiftId, shiftKey, assignmentDate, assignedAt, assignedBy, isActive = true, endedAt, user }) {
-  let normalizedShift = normalizeShift(shiftKey);
+  let normalizedShift = normalizeShift(shiftKey) || normalizeShift(shiftId);
   if (!normalizedShift && shiftId != null) {
-    normalizedShift = (await getShifts(factoryId)).find((shift) => Number(shift.id) === Number(shiftId))?.shift_code || normalizeShift(shiftId);
+    normalizedShift = (await getShifts(factoryId)).find((shift) => Number(shift.id) === Number(shiftId))?.shift_code || null;
   }
   const effectiveFrom = normalizeDate(assignmentDate);
   const ids = [...new Set((Array.isArray(weaverIds) ? weaverIds : [weaverIds]).map(asId).filter(Boolean))];
