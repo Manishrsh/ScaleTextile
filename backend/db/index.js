@@ -38,6 +38,10 @@ const prisma = new PrismaClient({
   datasources: {
     db: { url: getDatabaseUrl() },
   },
+  transactionOptions: {
+    maxWait: Math.max(Number(process.env.PRISMA_TX_MAX_WAIT_MS) || 15000, 1000),
+    timeout: Math.max(Number(process.env.PRISMA_TX_TIMEOUT_MS) || 30000, 1000),
+  },
 });
 
 async function initSchema() {

@@ -209,24 +209,82 @@ async function createAssignments({ factoryId, groupId, machineKeys = [], weaverI
   const effectiveAt = assignedAt ? new Date(assignedAt) : new Date(`${effectiveFrom}T00:00:00.000Z`);
   const effectiveTo = isActive === false ? (endedAt ? new Date(endedAt) : new Date()) : null;
   const auditUser = asId(assignedBy ?? user?.id ?? user?._id);
-  const saved = await prisma.$transaction(async (tx) => {
+  const pairs = [];
+  for (const machine of [...new Set(machines)].sort()) {
+    for (const weaver of [...ids].sort((a, b) => a - b)) {
+      pairs.push({
+        machine,
+        weaver,
+        identity: assignmentIdentityKey({ machineKey: machine, shiftKey: normalizedShift, weaverId: weaver, effectiveFrom }),
+      });
+    }
+  }
+  const transactionOptions = {
+    maxWait: Math.max(Number(process.env.WEAVER_ASSIGNMENT_TX_MAX_WAIT_MS) || 15000, 1000),
+    timeout: Math.max(Number(process.env.WEAVER_ASSIGNMENT_TX_TIMEOUT_MS) || 30000, 1000),
+  };
+  const saveInTransaction = () => prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(
+      `WITH lock_keys AS MATERIALIZED (
+         SELECT DISTINCT hashtext(identity)::bigint AS lock_key FROM unnest($1::text[]) AS identities(identity)
+       ),
+       assignment_locks AS MATERIALIZED (
+         SELECT pg_advisory_xact_lock(lock_key) AS locked
+         FROM (SELECT lock_key FROM lock_keys ORDER BY lock_key) ordered_locks
+       )
+       SELECT 1::integer AS locked FROM assignment_locks LIMIT 1`,
+      pairs.map((pair) => pair.identity),
+    );
+    const existing = await tx.$queryRawUnsafe(
+      `SELECT id, machine_key, weaver_id
+         FROM public.weaver_assignments
+        WHERE machine_key = ANY($1::text[])
+          AND shift_key = $2
+          AND weaver_id = ANY($3::integer[])
+          AND (effective_from AT TIME ZONE 'UTC')::date = $4::date
+        FOR UPDATE`,
+      pairs.map((pair) => pair.machine), normalizedShift, pairs.map((pair) => pair.weaver), effectiveFrom,
+    );
+    const existingIds = existing.map((row) => row.id);
+    const existingKeys = new Set(existing.map((row) => `${row.machine_key}|${Number(row.weaver_id)}`));
+    const missing = pairs.filter((pair) => !existingKeys.has(`${pair.machine}|${pair.weaver}`));
     const result = [];
-    for (const machine of [...new Set(machines)].sort()) {
-      for (const weaver of ids.sort((a, b) => a - b)) {
-        const identity = assignmentIdentityKey({ machineKey: machine, shiftKey: normalizedShift, weaverId: weaver, effectiveFrom });
-        await tx.$queryRawUnsafe(`WITH assignment_lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext($1)::bigint)) SELECT 1::integer AS locked FROM assignment_lock FOR UPDATE`, identity);
-        const existing = await tx.$queryRawUnsafe(`SELECT id FROM public.weaver_assignments WHERE machine_key = $1 AND shift_key = $2 AND weaver_id = $3::integer AND (effective_from AT TIME ZONE 'UTC')::date = $4::date LIMIT 1 FOR UPDATE`, machine, normalizedShift, weaver, effectiveFrom);
-        if (existing[0]) {
-          const updated = await tx.$queryRawUnsafe(`UPDATE public.weaver_assignments SET effective_to = $1::timestamptz, is_active = $2, assigned_by = $3::integer, updated_at = now() WHERE id = $4::bigint RETURNING *`, effectiveTo, isActive !== false, auditUser, existing[0].id);
-          result.push(updated[0]);
-        } else {
-          const inserted = await tx.$queryRawUnsafe(`INSERT INTO public.weaver_assignments (machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by) VALUES ($1, $2, $3::integer, $4::timestamptz, $5::timestamptz, $6, $7::integer) RETURNING *`, machine, normalizedShift, weaver, effectiveAt, effectiveTo, isActive !== false, auditUser);
-          result.push(inserted[0]);
-        }
-      }
+    if (existingIds.length) {
+      const updated = await tx.$queryRawUnsafe(
+        `UPDATE public.weaver_assignments
+            SET effective_to = $1::timestamptz, is_active = $2, assigned_by = $3::integer, updated_at = now()
+          WHERE id = ANY($4::bigint[])
+        RETURNING *`,
+        effectiveTo, isActive !== false, auditUser, existingIds,
+      );
+      result.push(...updated);
+    }
+    if (missing.length) {
+      const inserted = await tx.$queryRawUnsafe(
+        `INSERT INTO public.weaver_assignments (machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by)
+         SELECT machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by
+           FROM unnest($1::text[], $2::text[], $3::integer[], $4::timestamptz[], $5::timestamptz[], $6::boolean[], $7::integer[])
+             AS input(machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by)
+         RETURNING *`,
+        missing.map((pair) => pair.machine), missing.map(() => normalizedShift), missing.map((pair) => pair.weaver),
+        missing.map(() => effectiveAt), missing.map(() => effectiveTo), missing.map(() => isActive !== false), missing.map(() => auditUser),
+      );
+      result.push(...inserted);
     }
     return result;
-  });
+  }, transactionOptions);
+
+  let saved;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      saved = await saveInTransaction();
+      break;
+    } catch (error) {
+      const transactionClosed = error?.code === 'P2028' || /transaction (not found|already closed)/i.test(error?.message || '');
+      if (!transactionClosed || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
   return { assignments: jsonSafe(saved), created: saved.length };
 }
 
