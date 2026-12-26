@@ -3,7 +3,6 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { authenticateUser, checkRole, hasExplicitPermission } = require('../middleware/auth.middleware');
-const Settings = require('../models/Settings.model');
 const Role = require('../models/Role.model');
 const User = require('../models/User.model');
 const Factory = require('../models/Factory.model');
@@ -47,46 +46,50 @@ async function canAssignRole(user, targetRole) {
   return actorGrants.wildcard || [...targetGrants.codes].every(code => actorGrants.codes.has(code));
 }
 
+const DEFAULT_SHIFT_TIMINGS = {
+  shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
+  shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
+  shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
+};
+
+const DEFAULT_THRESHOLDS = {
+  humidity: { min: 50, max: 70 },
+  temperature: { min: 20, max: 30 },
+  power_imbalance: 10,
+  long_stop_minutes: 30,
+  efficiency_target: 85
+};
+
+const DEFAULT_WHATSAPP = { enabled: false, phone_numbers: [] };
+
+function resolveFactoryId(user) {
+  const raw = user?.factory_id?.id ?? user?.factory_id?._id ?? user?.factory_id;
+  const factoryId = Number(raw);
+  return Number.isInteger(factoryId) && factoryId > 0 ? factoryId : null;
+}
+
+function mergeJsonObject(base, incoming) {
+  const source = base && typeof base === 'object' && !Array.isArray(base) ? base : {};
+  const patch = incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? incoming : {};
+  return { ...source, ...patch };
+}
+
 // Get settings
 router.get('/', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    const factoryId = resolveFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
 
-    let settings = await Settings.findOne({ factory_id: factoryId });
-    if (!settings && factoryId) {
-      settings = await Settings.create({
+    const settings = await prisma.settings.upsert({
+      where: { factory_id: factoryId },
+      create: {
         factory_id: factoryId,
-        shift_timings: {
-          shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
-          shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
-          shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
-        },
-        thresholds: {
-          humidity: { min: 50, max: 70 },
-          temperature: { min: 20, max: 30 },
-          power_imbalance: 10,
-          long_stop_minutes: 30,
-          efficiency_target: 85
-        },
-        color_coding: {
-          efficiency: {
-            green: { min: 95, max: 100 },
-            orange: { min: 90, max: 94 },
-            red: { min: 0, max: 89 }
-          },
-          stops: {
-            green: { min: 0, max: 14 },
-            orange: { min: 15, max: 20 },
-            red: { min: 21, max: 999 }
-          }
-        },
-        whatsapp: {
-          enabled: false,
-          phone_numbers: []
-        }
-      });
-    }
+        shift_timings: DEFAULT_SHIFT_TIMINGS,
+        thresholds: DEFAULT_THRESHOLDS,
+        whatsapp: DEFAULT_WHATSAPP
+      },
+      update: {}
+    });
 
     res.json({ settings });
   } catch (error) {
@@ -98,41 +101,31 @@ router.get('/', async (req, res) => {
 // Update settings
 router.put('/', checkRole(), async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
+    const factoryId = resolveFactoryId(req.user);
     if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
 
-    let settings = await Settings.findOne({ factory_id: factoryId });
+    const current = await prisma.settings.findUnique({ where: { factory_id: factoryId } });
+    const data = {
+      shift_timings: mergeJsonObject(
+        current?.shift_timings ?? DEFAULT_SHIFT_TIMINGS,
+        req.body.shift_timings
+      ),
+      thresholds: mergeJsonObject(
+        current?.thresholds ?? DEFAULT_THRESHOLDS,
+        req.body.thresholds
+      ),
+      whatsapp: mergeJsonObject(
+        current?.whatsapp ?? DEFAULT_WHATSAPP,
+        req.body.whatsapp
+      ),
+      updated_at: new Date()
+    };
 
-    if (!settings) {
-      settings = new Settings({
-        factory_id: factoryId,
-        shift_timings: {
-          shift_a: { name: 'Shift A', start: '06:00', end: '14:00' },
-          shift_b: { name: 'Shift B', start: '14:00', end: '22:00' },
-          shift_c: { name: 'Shift C', start: '22:00', end: '06:00' }
-        }
-      });
-    }
-
-    if (req.body.shift_timings) {
-      settings.shift_timings = { ...settings.shift_timings, ...req.body.shift_timings };
-      settings.markModified('shift_timings');
-    }
-    if (req.body.thresholds) {
-      settings.thresholds = { ...settings.thresholds, ...req.body.thresholds };
-      settings.markModified('thresholds');
-    }
-    if (req.body.whatsapp) {
-      settings.whatsapp = { ...settings.whatsapp, ...req.body.whatsapp };
-      settings.markModified('whatsapp');
-    }
-    if (req.body.color_coding) {
-      settings.color_coding = { ...settings.color_coding, ...req.body.color_coding };
-      settings.markModified('color_coding');
-    }
-    settings.updated_at = new Date();
-
-    const savedSettings = await settings.save();
+    const savedSettings = await prisma.settings.upsert({
+      where: { factory_id: factoryId },
+      create: { factory_id: factoryId, ...data },
+      update: data
+    });
     rawDataService.clearShiftSettingsCache(factoryId);
     res.json({ settings: savedSettings });
   } catch (error) {
