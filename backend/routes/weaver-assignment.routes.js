@@ -70,7 +70,6 @@ router.post('/assignments', checkRole(), async (req, res) => {
       shiftId: req.body.shift_id,
       shiftKey: req.body.shift_key,
       assignmentDate: req.body.assignment_date,
-      assignedAt: req.body.assigned_at,
       isActive: req.body.is_active,
       endedAt: req.body.ended_at,
       user: req.user,

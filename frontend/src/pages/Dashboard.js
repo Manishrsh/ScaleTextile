@@ -373,7 +373,10 @@ function Dashboard() {
               <p className="dashboard-eyebrow">ScaleTextile / Operations</p>
               <h2 className="text-2xl font-bold tracking-tight">{activeMenu}</h2>
             </div>
-            <span className="dashboard-live-status"><span aria-hidden="true" />Live factory data</span>
+            <span className={`dashboard-live-status${data.data_freshness?.status === 'stale' ? ' dashboard-live-status-stale' : ''}`}>
+              <span aria-hidden="true" />
+              {data.data_freshness?.status === 'fresh' ? 'Fresh factory data' : data.data_freshness?.status === 'stale' ? 'Stale factory data' : 'Data status unavailable'}
+            </span>
           </header>
 
           <div className={`dashboard-content${loading || loadError ? ' dashboard-content-is-loading' : ''}`} aria-busy={loading}>
@@ -411,11 +414,11 @@ function DashboardOverview({ data }) {
   const totalFabric = data.totalFabricProduced !== undefined ? data.totalFabricProduced : (data.production?.total_meters || 0);
   const avgEfficiency = data.avgEfficiency !== undefined ? data.avgEfficiency : (data.production?.avg_efficiency || 0);
   const totalStops = data.totalStops !== undefined ? data.totalStops : (data.looms ? data.looms.reduce((sum, l) => sum + (l.stops || 0), 0) : 0);
-  const worstGroup = data.worstGroup || 'Group 2';
-  const totalPower = data.totalFactorykWh || data.power_consumption || 672;
-  const activeLongStops = data.alertsSummary?.longStops || (data.topLongStops ? data.topLongStops.length : 0);
-  const offlineLooms = data.alertsSummary?.loomOffline || (data.looms ? data.looms.filter(l => l.status === 'offline').length : 0);
-  const powerAlerts = data.alertsSummary?.powerAlerts || 0;
+  const worstGroup = data.worstGroup || 'No group data';
+  const totalPower = data.totalFactorykWh ?? 0;
+  const activeLongStops = data.alertsSummary?.longStops ?? data.topLongStops?.length ?? 0;
+  const offlineLooms = data.alertsSummary?.loomOffline ?? data.looms?.filter(l => l.status === 'offline').length ?? 0;
+  const powerAlerts = data.alertsSummary?.powerAlerts ?? 0;
   const totalAlerts = activeLongStops + offlineLooms + powerAlerts;
 
   const loomGroupData = data.loomGroupProduction || [];
@@ -433,7 +436,7 @@ function DashboardOverview({ data }) {
         <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg border-l-4 border-blue-600 p-6 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-start justify-between mb-3">
             <div>
-              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Total Fabric (30d)</p>
+              <p className="text-xs font-medium text-gray-600 uppercase tracking-wider">Fabric Produced</p>
               <p className="text-4xl font-extrabold tracking-tight mt-2" style={{ color: 'rgb(29, 78, 216)', fontFamily: 'system-ui, -apple-system' }}>
                 {totalFabric.toLocaleString()}
               </p>
@@ -481,7 +484,7 @@ function DashboardOverview({ data }) {
             </div>
           </div>
           <div className="bg-amber-200 rounded-full px-3 py-1 inline-block">
-            <span className="text-xs font-semibold text-amber-900">Loom 60% / Comp 40%</span>
+            <span className="text-xs font-semibold text-amber-900">Loom {Number(data.loomkWh ?? 0).toLocaleString()} / Compressor {Number(data.compressorkWh ?? 0).toLocaleString()} kWh</span>
           </div>
         </div>
 
@@ -509,7 +512,7 @@ function DashboardOverview({ data }) {
         <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
             <Factory size={24} color="rgb(29, 78, 216)" weight="bold" />
-            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Production & Efficiency (30 Days)</h3>
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Live Production & Efficiency</h3>
           </div>
           <ReactEChartsCore
             echarts={echarts}
@@ -557,7 +560,7 @@ function DashboardOverview({ data }) {
               <Factory size={18} color="rgb(29, 78, 216)" weight="bold" />
               <p className="text-xs text-gray-600 font-medium">Factory Total</p>
             </div>
-            <p className="text-2xl font-extrabold text-blue-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.totalFactorykWh || 3250).toLocaleString()}</p>
+            <p className="text-2xl font-extrabold text-blue-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{Number(data.totalFactorykWh ?? 0).toLocaleString()}</p>
             <p className="text-xs text-gray-500 mt-1">kWh</p>
           </div>
           <div
@@ -568,7 +571,7 @@ function DashboardOverview({ data }) {
               <Lightning size={18} color="#10b981" weight="bold" />
               <p className="text-xs text-gray-600 font-medium">Loom Usage</p>
             </div>
-            <p className="text-2xl font-extrabold text-green-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.loomkWh || 1950).toLocaleString()}</p>
+            <p className="text-2xl font-extrabold text-green-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{Number(data.loomkWh ?? 0).toLocaleString()}</p>
             <p className="text-xs text-gray-500 mt-1">kWh</p>
           </div>
           <div
@@ -579,7 +582,7 @@ function DashboardOverview({ data }) {
               <Wind size={18} color="#f97316" weight="bold" />
               <p className="text-xs text-gray-600 font-medium">Compressor</p>
             </div>
-            <p className="text-2xl font-extrabold text-orange-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{(data.compressorkWh || 1300).toLocaleString()}</p>
+            <p className="text-2xl font-extrabold text-orange-600" style={{ fontFamily: 'system-ui, -apple-system' }}>{Number(data.compressorkWh ?? 0).toLocaleString()}</p>
             <p className="text-xs text-gray-500 mt-1">kWh</p>
           </div>
         </div>
@@ -591,7 +594,7 @@ function DashboardOverview({ data }) {
         <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
             <Package size={24} color="rgb(29, 78, 216)" weight="bold" />
-            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Top Articles (30d)</h3>
+            <h3 className="text-lg font-bold" style={{ color: 'rgb(29, 78, 216)' }}>Articles by Current Production</h3>
           </div>
           <ReactEChartsCore
             echarts={echarts}
@@ -661,7 +664,7 @@ function DashboardOverview({ data }) {
                       <span className="font-semibold text-red-600">{Math.round(stop.duration)}m</span>
                     </td>
                     <td className="px-6 py-4 text-gray-700">{stop.reason}</td>
-                    <td className="px-6 py-4 text-gray-600">{stop.weaver}</td>
+                    <td className="px-6 py-4 text-gray-600">{stop.weaver || 'Unassigned'}</td>
                     <td className="px-6 py-4 text-gray-500 text-sm">{new Date(stop.date).toLocaleDateString()}</td>
                   </tr>
                 ))}
@@ -879,14 +882,13 @@ function getHourlyEfficiencyChartOption(data) {
   const base = getChartBaseOptions();
   return {
     ...base,
-    xAxis: { ...base.xAxis, type: 'category', data: data.map((_, i) => `${String(i).padStart(2, '0')}:00`), axisLabel: { ...base.xAxis.axisLabel, interval: 2 } },
+    xAxis: { ...base.xAxis, type: 'category', data: data.map(d => d.hour), axisLabel: { ...base.xAxis.axisLabel, interval: 2 } },
     yAxis: { ...base.yAxis, type: 'value', name: 'Efficiency (%)', min: 0, max: 100 },
     series: [{
       type: 'line', data: data.map(d => d.efficiency || 0), smooth: 0.35, showSymbol: false,
       lineStyle: { width: 3, color: chartPalette.blue },
       itemStyle: { color: chartPalette.blue },
-      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(57,120,168,0.22)' }, { offset: 1, color: 'rgba(57,120,168,0.02)' }] } },
-      markLine: { silent: true, symbol: 'none', lineStyle: { color: chartPalette.teal, type: 'dashed', width: 1 }, label: { formatter: 'Target 80%', color: chartPalette.teal, fontSize: 10 }, data: [{ yAxis: 80 }] }
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(57,120,168,0.22)' }, { offset: 1, color: 'rgba(57,120,168,0.02)' }] } }
     }]
   };
 }
@@ -998,6 +1000,7 @@ function LoomMonitoring({ data }) {
   }, [shiftSettings]);
 
   const fetchLoomsData = React.useCallback(async (filterParams) => {
+    const loadingStartedAt = Date.now();
     try {
       setLoomsLoading(true);
       let queryParams = [];
@@ -1014,6 +1017,11 @@ function LoomMonitoring({ data }) {
     } catch (error) {
       console.error('Failed to fetch looms:', error);
     } finally {
+      const minimumLoadingMs = 400;
+      const remainingLoadingMs = Math.max(0, minimumLoadingMs - (Date.now() - loadingStartedAt));
+      if (remainingLoadingMs > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, remainingLoadingMs));
+      }
       setLoomsLoading(false);
     }
   }, []);
@@ -1086,13 +1094,13 @@ function LoomMonitoring({ data }) {
     fetchLoomGroups();
   }, []);
 
-  // Live loom monitoring refreshes the current-state read model frequently.
-  // Historical report endpoints remain on their scheduled summary cadence.
+  // Refresh current-state loom data every five minutes; report summaries use
+  // their own scheduled cadence.
   React.useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
       fetchLoomsData(appliedFilters);
-    }, 30 * 1000);
+    }, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, [autoRefresh, appliedFilters, fetchLoomsData]);
 
@@ -1779,7 +1787,7 @@ function LoomMonitoring({ data }) {
       )}
       </div>
       {loomsLoading && (
-        <div className="dashboard-loading-overlay" role="status" aria-live="polite">
+        <div className="dashboard-loading-overlay loom-monitoring-loading-overlay" role="status" aria-live="polite">
           <span className="dashboard-loading-spinner" aria-hidden="true" />
           <span>Loading Loom Monitoring data…</span>
         </div>

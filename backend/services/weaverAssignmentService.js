@@ -185,7 +185,7 @@ const assignmentIdentityKey = (identity) => {
   return [identity.machineKey, identity.shiftKey, identity.weaverId, identity.effectiveFrom].join('|');
 };
 
-async function createAssignments({ factoryId, groupId, machineKeys = [], weaverIds, shiftId, shiftKey, assignmentDate, assignedAt, assignedBy, isActive = true, endedAt, user }) {
+async function createAssignments({ factoryId, groupId, machineKeys = [], weaverIds, shiftId, shiftKey, assignmentDate, assignedBy, isActive = true, endedAt, user }) {
   let normalizedShift = normalizeShift(shiftKey) || normalizeShift(shiftId);
   if (!normalizedShift && shiftId != null) {
     normalizedShift = (await getShifts(factoryId)).find((shift) => Number(shift.id) === Number(shiftId))?.shift_code || null;
@@ -206,7 +206,7 @@ async function createAssignments({ factoryId, groupId, machineKeys = [], weaverI
   }
   if (!machines.length) throw Object.assign(new Error('At least one machine_key or a loom group with machines is required'), { status: 400 });
 
-  const effectiveAt = assignedAt ? new Date(assignedAt) : new Date(`${effectiveFrom}T00:00:00.000Z`);
+  const effectiveAt = new Date(`${effectiveFrom}T00:00:00.000Z`);
   const effectiveTo = isActive === false ? (endedAt ? new Date(endedAt) : new Date()) : null;
   const auditUser = asId(assignedBy ?? user?.id ?? user?._id);
   const pairs = [];
@@ -224,50 +224,65 @@ async function createAssignments({ factoryId, groupId, machineKeys = [], weaverI
     timeout: Math.max(Number(process.env.WEAVER_ASSIGNMENT_TX_TIMEOUT_MS) || 30000, 1000),
   };
   const saveInTransaction = () => prisma.$transaction(async (tx) => {
+    const lockRows = pairs.map((_, index) => `($${index + 1}::text)`).join(', ');
     await tx.$queryRawUnsafe(
       `WITH lock_keys AS MATERIALIZED (
-         SELECT DISTINCT hashtext(identity)::bigint AS lock_key FROM unnest($1::text[]) AS identities(identity)
+         SELECT DISTINCT hashtext(identity)::bigint AS lock_key
+         FROM (VALUES ${lockRows}) AS identities(identity)
        ),
        assignment_locks AS MATERIALIZED (
          SELECT pg_advisory_xact_lock(lock_key) AS locked
          FROM (SELECT lock_key FROM lock_keys ORDER BY lock_key) ordered_locks
        )
        SELECT 1::integer AS locked FROM assignment_locks LIMIT 1`,
-      pairs.map((pair) => pair.identity),
+      ...pairs.map((pair) => pair.identity),
     );
+
+    const machinePlaceholders = pairs.map((_, index) => `$${index + 1}`).join(', ');
+    const shiftParameter = pairs.length + 1;
+    const weaverPlaceholders = pairs.map((_, index) => `$${shiftParameter + index + 1}`).join(', ');
+    const dateParameter = shiftParameter + pairs.length + 1;
     const existing = await tx.$queryRawUnsafe(
       `SELECT id, machine_key, weaver_id
          FROM public.weaver_assignments
-        WHERE machine_key = ANY($1::text[])
-          AND shift_key = $2
-          AND weaver_id = ANY($3::integer[])
-          AND (effective_from AT TIME ZONE 'UTC')::date = $4::date
+        WHERE machine_key IN (${machinePlaceholders})
+          AND shift_key = $${shiftParameter}
+          AND weaver_id IN (${weaverPlaceholders})
+          AND (effective_from AT TIME ZONE 'UTC')::date = $${dateParameter}::date
         FOR UPDATE`,
-      pairs.map((pair) => pair.machine), normalizedShift, pairs.map((pair) => pair.weaver), effectiveFrom,
+      ...pairs.map((pair) => pair.machine), normalizedShift,
+      ...pairs.map((pair) => pair.weaver), effectiveFrom,
     );
     const existingIds = existing.map((row) => row.id);
     const existingKeys = new Set(existing.map((row) => `${row.machine_key}|${Number(row.weaver_id)}`));
     const missing = pairs.filter((pair) => !existingKeys.has(`${pair.machine}|${pair.weaver}`));
     const result = [];
     if (existingIds.length) {
+      const idPlaceholders = existingIds.map((_, index) => `$${index + 4}::bigint`).join(', ');
       const updated = await tx.$queryRawUnsafe(
         `UPDATE public.weaver_assignments
             SET effective_to = $1::timestamptz, is_active = $2, assigned_by = $3::integer, updated_at = now()
-          WHERE id = ANY($4::bigint[])
+          WHERE id IN (${idPlaceholders})
         RETURNING *`,
-        effectiveTo, isActive !== false, auditUser, existingIds,
+        effectiveTo, isActive !== false, auditUser, ...existingIds,
       );
       result.push(...updated);
     }
     if (missing.length) {
+      const insertValues = [];
+      const insertRows = missing.map((pair) => {
+        const firstParameter = insertValues.length + 1;
+        insertValues.push(
+          pair.machine, normalizedShift, pair.weaver, effectiveAt, effectiveTo,
+          isActive !== false, auditUser,
+        );
+        return `($${firstParameter}::text, $${firstParameter + 1}::text, $${firstParameter + 2}::integer, $${firstParameter + 3}::timestamptz, $${firstParameter + 4}::timestamptz, $${firstParameter + 5}::boolean, $${firstParameter + 6}::integer)`;
+      }).join(', ');
       const inserted = await tx.$queryRawUnsafe(
         `INSERT INTO public.weaver_assignments (machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by)
-         SELECT machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by
-           FROM unnest($1::text[], $2::text[], $3::integer[], $4::timestamptz[], $5::timestamptz[], $6::boolean[], $7::integer[])
-             AS input(machine_key, shift_key, weaver_id, effective_from, effective_to, is_active, assigned_by)
+         VALUES ${insertRows}
          RETURNING *`,
-        missing.map((pair) => pair.machine), missing.map(() => normalizedShift), missing.map((pair) => pair.weaver),
-        missing.map(() => effectiveAt), missing.map(() => effectiveTo), missing.map(() => isActive !== false), missing.map(() => auditUser),
+        ...insertValues,
       );
       result.push(...inserted);
     }

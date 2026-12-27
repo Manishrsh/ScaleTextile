@@ -30,7 +30,6 @@ function GroupPerformanceScreen() {
   const [machines, setMachines] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [availableGroups, setAvailableGroups] = useState([]);
   const [activeMetric, setActiveMetric] = useState('efficiency');
 
   useEffect(() => {
@@ -44,11 +43,6 @@ function GroupPerformanceScreen() {
         });
         setGroups(response.data.groups || []);
         setMachines(response.data.machines || []);
-        if (response.data.groups) {
-          setAvailableGroups((currentGroups) => (
-            currentGroups.length === 0 ? response.data.groups.map((group) => group.name) : currentGroups
-          ));
-        }
       } catch (requestError) {
         console.error('Failed to fetch group performance:', requestError);
         setError(requestError.response?.data?.error || 'Unable to load group performance analytics.');
@@ -63,8 +57,16 @@ function GroupPerformanceScreen() {
   }, [appliedFilters]);
 
   const visibleGroups = useMemo(() => (
-    appliedFilters.group === 'all' ? groups : groups.filter((group) => group.name === appliedFilters.group)
+    appliedFilters.group === 'all'
+      ? groups
+      : groups.filter((group) => String(group.id) === String(appliedFilters.group))
   ), [groups, appliedFilters.group]);
+
+  const visibleMachines = useMemo(() => (
+    appliedFilters.group === 'all'
+      ? machines
+      : machines.filter((machine) => String(machine.groupId) === String(appliedFilters.group))
+  ), [machines, appliedFilters.group]);
 
   const chartOption = useMemo(() => {
     const metric = METRICS[activeMetric];
@@ -121,14 +123,15 @@ function GroupPerformanceScreen() {
   }, [activeMetric, visibleGroups]);
 
   const summary = useMemo(() => {
-    if (!groups.length) return { avgEfficiency: 0, totalStops: 0, fabricLength: 0, machineCount: machines.length };
+    if (!visibleGroups.length) return { avgEfficiency: 0, totalStops: 0, fabricLength: 0, machineCount: 0 };
     return {
-      avgEfficiency: groups.reduce((sum, group) => sum + (Number(group.avgEfficiency) || 0), 0) / groups.length,
-      totalStops: groups.reduce((sum, group) => sum + (Number(group.totalStops) || 0), 0),
-      fabricLength: groups.reduce((sum, group) => sum + (Number(group.fabricLength) || 0), 0),
-      machineCount: machines.length
+      avgEfficiency: visibleGroups.reduce((sum, group) => sum + (Number(group.avgEfficiency) || 0) * (Number(group.machineCount) || 0), 0)
+        / (visibleGroups.reduce((sum, group) => sum + (Number(group.machineCount) || 0), 0) || 1),
+      totalStops: visibleGroups.reduce((sum, group) => sum + (Number(group.totalStops) || 0), 0),
+      fabricLength: visibleGroups.reduce((sum, group) => sum + (Number(group.fabricLength) || 0), 0),
+      machineCount: visibleMachines.length
     };
-  }, [groups, machines]);
+  }, [visibleGroups, visibleMachines]);
 
   const handleApply = () => setAppliedFilters({ ...filters });
 
@@ -164,7 +167,7 @@ function GroupPerformanceScreen() {
             <label htmlFor="group-performance-group">Machine group</label>
             <select id="group-performance-group" value={filters.group} onChange={(event) => setFilters({ ...filters, group: event.target.value })}>
               <option value="all">All groups</option>
-              {availableGroups.map((name) => <option key={name} value={name}>{name}</option>)}
+              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
             </select>
           </div>
           <button type="submit" disabled={loading} className="group-performance-apply" data-testid="group-performance-apply-filters">
@@ -225,7 +228,7 @@ function GroupPerformanceScreen() {
             <p className="group-performance-section-kicker">Machine detail</p>
             <h4 id="group-machine-title">Production by machine</h4>
           </div>
-          <span>{machines.length} {machines.length === 1 ? 'machine' : 'machines'}</span>
+          <span>{visibleMachines.length} {visibleMachines.length === 1 ? 'machine' : 'machines'}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -240,8 +243,8 @@ function GroupPerformanceScreen() {
               </tr>
             </thead>
             <tbody>
-              {machines.length ? machines.map((machine, index) => (
-                <tr key={`${machine.group}-${machine.machine}-${index}`}>
+              {visibleMachines.length ? visibleMachines.map((machine, index) => (
+                <tr key={`${machine.groupId}-${machine.machine}-${index}`}>
                   <td>{machine.group}</td>
                   <td className="group-performance-machine-id">{machine.machine}</td>
                   <td>{machine.weaver || '—'}</td>

@@ -4,6 +4,12 @@ import LoadingScreen from '../components/LoadingScreen';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL || '';
 const assignmentApi = `${API_URL}/api/transactions/weaver-assignments`;
+const normalizeMachineKey = (value) => {
+  if (value == null || value === '') return null;
+  const text = String(value).trim();
+  const digits = text.replace(/\D/g, '');
+  return digits ? String(Number(digits)).padStart(2, '0') : text.toUpperCase();
+};
 
 function WeaverAssignmentScreen() {
   const today = new Date().toISOString().split('T')[0];
@@ -13,6 +19,7 @@ function WeaverAssignmentScreen() {
   const [groups, setGroups] = useState([]);
   const [weavers, setWeavers] = useState([]);
   const [assignments, setAssignments] = useState({});
+  const [savedAssignmentRows, setSavedAssignmentRows] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -45,18 +52,23 @@ function WeaverAssignmentScreen() {
       }) : { data: { assignments: [] } };
       const groupByMachine = new Map();
       (groupResponse.data.groups || []).forEach((group) => {
-        (group.machine_keys || []).forEach((machineKey) => groupByMachine.set(String(machineKey), String(group.id)));
+        (group.machine_keys || []).forEach((machineKey) => groupByMachine.set(normalizeMachineKey(machineKey), String(group.id)));
       });
       const current = {};
+      const savedRows = {};
       (assignmentResponse.data.assignments || []).forEach((assignment) => {
         const groupId = assignment.loom_group_id != null
           ? String(assignment.loom_group_id)
-          : groupByMachine.get(String(assignment.machine_key ?? assignment.machine ?? ''));
+          : groupByMachine.get(normalizeMachineKey(assignment.machine_key ?? assignment.machine));
         if (!groupId) return;
+        const weaverId = String(assignment.weaver_id);
         if (!current[groupId]) current[groupId] = [];
-        if (assignment.weaver_id && !current[groupId].includes(String(assignment.weaver_id))) current[groupId].push(String(assignment.weaver_id));
+        if (!current[groupId].includes(weaverId)) current[groupId].push(weaverId);
+        if (!savedRows[groupId]) savedRows[groupId] = {};
+        if (!savedRows[groupId][weaverId]) savedRows[groupId][weaverId] = [];
+        savedRows[groupId][weaverId].push({ id: assignment.id, effectiveFrom: assignment.effective_from });
       });
-      setShifts(availableShifts); setGroups(groupResponse.data.groups || []); setWeavers(weaverResponse.data.weavers || []); setAssignments(current);
+      setShifts(availableShifts); setGroups(groupResponse.data.groups || []); setWeavers(weaverResponse.data.weavers || []); setAssignments(current); setSavedAssignmentRows(savedRows);
     } catch (error) {
       console.error('Failed to fetch Weaver assignments:', error);
       setMessage(`Failed to load assignments: ${error.response?.data?.error || error.message}`);
@@ -66,8 +78,17 @@ function WeaverAssignmentScreen() {
   useEffect(() => { fetchData(appliedFilters); }, [fetchData, appliedFilters]);
 
   const toggleWeaver = (groupId, weaverId) => {
-    const key = String(groupId); const existing = assignments[key] || [];
-    setAssignments({ ...assignments, [key]: existing.includes(String(weaverId)) ? existing.filter((id) => id !== String(weaverId)) : [...existing, String(weaverId)] });
+    const key = String(groupId);
+    const selectedWeaverId = String(weaverId);
+    setAssignments((current) => {
+      const existing = current[key] || [];
+      return {
+        ...current,
+        [key]: existing.includes(selectedWeaverId)
+          ? existing.filter((id) => id !== selectedWeaverId)
+          : [...existing, selectedWeaverId],
+      };
+    });
   };
 
   const handleSave = async () => {
@@ -80,12 +101,21 @@ function WeaverAssignmentScreen() {
         weaver_ids: assignments[String(group.id)],
         shift_id: selectedShift.shift_code,
         assignment_date: appliedFilters.date,
-        assigned_at: new Date().toISOString(),
         is_active: true,
         ended_at: null,
       }, { withCredentials: true }));
-      if (!requests.length) { setMessage('Select at least one Weaver for a Loom Group.'); return; }
-      await Promise.all(requests); setMessage('Assignments saved. Existing assignment history was preserved.'); await fetchData(appliedFilters);
+      const removals = Object.entries(savedAssignmentRows).flatMap(([groupId, weaversById]) => (
+        Object.entries(weaversById).filter(([weaverId]) => !(assignments[groupId] || []).includes(weaverId))
+          .flatMap(([, rows]) => rows.filter((row) => row.id != null && row.effectiveFrom).map((row) => axios.patch(
+            `${assignmentApi}/assignments/${row.id}`,
+            { is_active: false, effective_to: row.effectiveFrom },
+            { withCredentials: true },
+          )))
+      ));
+      if (!requests.length && !removals.length) { setMessage('Select at least one Weaver for a Loom Group.'); return; }
+      await Promise.all([...requests, ...removals]);
+      setMessage('Assignments saved. Removed Weavers are unassigned for this date; history was preserved.');
+      await fetchData(appliedFilters);
     } catch (error) {
       console.error('Failed to save Weaver assignments:', error); setMessage(`Failed to save assignments: ${error.response?.data?.error || error.message}`);
     } finally { setSaving(false); }

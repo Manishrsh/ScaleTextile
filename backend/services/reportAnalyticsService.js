@@ -53,6 +53,53 @@ async function getLongStopSummaryRows(filters = {}) {
   }));
 }
 
+async function getDashboardPowerSummary(factoryId, days = 30) {
+  if (factoryId == null) return { powerData: [], totalFactorykWh: 0, loomkWh: 0, compressorkWh: 0 };
+  const safeDays = Math.min(Math.max(Number(days) || 30, 1), 365);
+  const rows = await prisma.$queryRaw`
+    SELECT TO_CHAR(DATE_TRUNC('day', "timestamp" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+      COALESCE(SUM(total_kwh), 0)::float8 AS total_kwh,
+      COALESCE(SUM(total_kwh) FILTER (WHERE loom_id IS NOT NULL), 0)::float8 AS loom_kwh,
+      COALESCE(SUM(total_kwh) FILTER (WHERE compressor_id IS NOT NULL), 0)::float8 AS compressor_kwh
+    FROM power_logs
+    WHERE factory_id = ${Number(factoryId)}
+      AND "timestamp" >= NOW() - (${safeDays} * INTERVAL '1 day')
+    GROUP BY 1
+    ORDER BY 1
+  `;
+  const powerData = rows.map((row) => ({
+    date: row.date,
+    kWh: Number(row.total_kwh) || 0,
+  }));
+  return {
+    powerData,
+    totalFactorykWh: powerData.reduce((sum, row) => sum + row.kWh, 0),
+    loomkWh: rows.reduce((sum, row) => sum + (Number(row.loom_kwh) || 0), 0),
+    compressorkWh: rows.reduce((sum, row) => sum + (Number(row.compressor_kwh) || 0), 0),
+  };
+}
+
+async function getHourlyEfficiencyRows(factoryId, date = new Date().toISOString().slice(0, 10)) {
+  const selectedDate = readModels.normalizeDate(date);
+  if (factoryId == null || !selectedDate) return [];
+  const rows = await prisma.$queryRaw`
+    SELECT EXTRACT(HOUR FROM loom_logs.timestamp AT TIME ZONE 'UTC')::integer AS hour,
+      AVG(loom_logs.efficiency)::float8 AS efficiency
+    FROM loom_logs
+    JOIN looms ON looms.id = loom_logs.loom_id
+    WHERE looms.factory_id = ${Number(factoryId)}
+      AND loom_logs.timestamp >= ${selectedDate}::date
+      AND loom_logs.timestamp < (${selectedDate}::date + INTERVAL '1 day')
+      AND loom_logs.efficiency IS NOT NULL
+    GROUP BY 1
+    ORDER BY 1
+  `;
+  return rows.map((row) => ({
+    hour: `${String(Number(row.hour)).padStart(2, '0')}:00`,
+    efficiency: Number(row.efficiency) || 0,
+  }));
+}
+
 async function getAirconTrendCorrelation() {
   // There is no environment/aircon table in the three-table architecture.
   return [];
@@ -92,6 +139,8 @@ module.exports = {
   getDailySummaryRows,
   getWeaverPerformanceRows,
   getLongStopSummaryRows,
+  getDashboardPowerSummary,
+  getHourlyEfficiencyRows,
   getAirconTrendCorrelation,
   getFreshness,
   getRawLogPage,

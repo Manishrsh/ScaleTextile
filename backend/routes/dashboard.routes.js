@@ -3,31 +3,48 @@ const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
 const Alert = require('../models/Alert.model');
 const Loom = require('../models/Loom.model');
+const LoomGroup = require('../models/LoomGroup.model');
+const Employee = require('../models/Employee.model');
 const operationalReadModelService = require('../services/operationalReadModelService');
 const reportAnalyticsService = require('../services/reportAnalyticsService');
+const rawDataService = require('../services/rawDataService');
+const { normalizeMachine } = require('../services/simplifiedReadModelService');
+
+const sameMachine = (left, right) => {
+  const leftKey = normalizeMachine(left);
+  return leftKey !== null && leftKey === normalizeMachine(right);
+};
 
 router.use(authenticateUser);
 
 // Dashboard Overview
 router.get('/overview', async (req, res) => {
   try {
-    const factoryId = req.user.factory_id?._id || req.user.factory_id;
+    const factoryId = req.user.factory_id?.id ?? req.user.factory_id?._id ?? req.user.factory_id;
 
-    // Live dashboard values come from the trigger-maintained current read
-    // model. The raw-data path remains a safe fallback during migration rollout.
+    // Prefer the current read model, but keep the dashboard available while
+    // that model is empty or the migration is not fully rolled out.
     let currentLooms;
     try {
       currentLooms = await operationalReadModelService.getLiveLooms(factoryId);
     } catch (error) {
       currentLooms = [];
     }
+    if (!currentLooms.length) {
+      currentLooms = await rawDataService.getLatestLiveShifts();
+    }
 
-    let [dbLooms, longStopsRaw, airconInfo, alerts, freshness] = await Promise.all([
+    let [dbLooms, groups, longStopsRaw, airconInfo, alerts, freshness, powerSummary, hourlyEfficiency] = await Promise.all([
       factoryId
         ? Loom.find({ factory_id: factoryId }).populate('assigned_weaver_id', 'name employee_id')
         : Promise.resolve([]),
+      factoryId
+        ? LoomGroup.find({ factory_id: factoryId })
+            .populate('assigned_employee_id', 'name employee_id')
+            .populate('looms', 'loom_number')
+        : Promise.resolve([]),
       reportAnalyticsService.getLongStopSummaryRows(),
-      operationalReadModelService.getCurrentAirconData(),
+      rawDataService.getAirconData(),
       factoryId
         ? Alert.find({ factory_id: factoryId, is_resolved: false })
             .sort({ created_at: -1 })
@@ -35,11 +52,13 @@ router.get('/overview', async (req, res) => {
             .populate('loom_id compressor_id')
         : Promise.resolve([]),
       reportAnalyticsService.getFreshness().catch(() => null),
+        reportAnalyticsService.getDashboardPowerSummary(factoryId),
+        reportAnalyticsService.getHourlyEfficiencyRows(factoryId),
     ]);
 
-    const loomMap = factoryId && dbLooms.length
+    const loomMap = factoryId
       ? currentLooms.filter((loom) => dbLooms.some((dbLoom) => (
-        dbLoom.loom_number === loom.loom_number || dbLoom.loom_number === `L-${loom.machine}`
+        sameMachine(dbLoom.loom_number, loom.machine || loom.loom_number)
       )))
       : currentLooms;
 
@@ -57,26 +76,30 @@ router.get('/overview', async (req, res) => {
       ? loomMap.reduce((sum, log) => sum + (log.speed || 0), 0) / loomMap.length
       : 0;
 
-    // Group production metrics (Group 1: L-01 to L-10, Group 2: L-11 to L-20)
-    const g1Looms = loomMap.filter(l => l.serial <= 10);
-    const g2Looms = loomMap.filter(l => l.serial > 10);
-    
-    const loomGroupProduction = [
-      {
-        group: 'Group 1 (L01-L10)',
-        fabricLength: Math.round(g1Looms.reduce((s, l) => s + (l.meters || 0), 0) * 10) / 10,
-        efficiency: g1Looms.length ? Math.round((g1Looms.reduce((s, l) => s + l.efficiency, 0) / g1Looms.length) * 10) / 10 : 0
-      },
-      {
-        group: 'Group 2 (L11-L20)',
-        fabricLength: Math.round(g2Looms.reduce((s, l) => s + (l.meters || 0), 0) * 10) / 10,
-        efficiency: g2Looms.length ? Math.round((g2Looms.reduce((s, l) => s + l.efficiency, 0) / g2Looms.length) * 10) / 10 : 0
-      }
-    ];
-
-    const worstGroup = loomGroupProduction.length > 0
-      ? loomGroupProduction.reduce((min, g) => (g.efficiency < min.efficiency ? g : min), loomGroupProduction[0])?.group
-      : 'Group 2';
+    const groupsWithLooms = groups.length ? groups : [...new Set(dbLooms.map((loom) => loom.loom_group).filter(Boolean))]
+      .map((name) => ({ name, looms: dbLooms.filter((loom) => loom.loom_group === name) }));
+    const loomGroupDetails = groupsWithLooms.map((group) => {
+      const memberIds = new Set((group.looms || []).map((loom) => Number(loom.id ?? loom._id)));
+      const groupLiveLooms = loomMap.filter((liveLoom) => {
+        const dbLoom = dbLooms.find((loom) => sameMachine(loom.loom_number, liveLoom.machine || liveLoom.loom_number));
+        return dbLoom && memberIds.has(Number(dbLoom.id ?? dbLoom._id));
+      });
+      return {
+        liveCount: groupLiveLooms.length,
+        metrics: {
+          group: group.name,
+          fabricLength: Math.round(groupLiveLooms.reduce((sum, loom) => sum + (loom.meters || 0), 0) * 10) / 10,
+          efficiency: groupLiveLooms.length
+            ? Math.round((groupLiveLooms.reduce((sum, loom) => sum + (loom.efficiency || 0), 0) / groupLiveLooms.length) * 10) / 10
+            : 0,
+        },
+      };
+    });
+    const loomGroupProduction = loomGroupDetails.map((detail) => detail.metrics);
+    const groupsWithLiveData = loomGroupDetails.filter((detail) => detail.liveCount > 0).map((detail) => detail.metrics);
+    const worstGroup = groupsWithLiveData.length
+      ? groupsWithLiveData.reduce((worst, group) => group.efficiency < worst.efficiency ? group : worst).group
+      : null;
 
     // Article insights
     const articleMap = {};
@@ -93,83 +116,65 @@ router.get('/overview', async (req, res) => {
     })).sort((a, b) => b.fabricLength - a.fabricLength);
 
     // Weaver insights
+    const liveWeaverIds = [...new Set(loomMap
+      .filter((loom) => loom.weaver_id != null)
+      .map((loom) => Number(loom.weaver_id))
+      .filter(Number.isInteger))];
+    const liveWeavers = factoryId && liveWeaverIds.length
+      ? await Employee.find({ factory_id: factoryId, id: { $in: liveWeaverIds } })
+      : [];
+    const liveWeaverById = new Map(liveWeavers.map((weaver) => [Number(weaver.id ?? weaver._id), weaver]));
     const weaverMap = {};
-    loomMap.forEach(l => {
-      const dbMatch = dbLooms.find(dbl => dbl.loom_number === l.loom_number);
-      const wName = dbMatch?.assigned_weaver_id?.name || `Shift ${l.shift} Weaver`;
-      if (!weaverMap[wName]) weaverMap[wName] = { weaver: wName, efficiencySum: 0, count: 0 };
-      weaverMap[wName].efficiencySum += l.efficiency;
-      weaverMap[wName].count += 1;
+    loomMap.forEach((loom) => {
+      const dbLoom = dbLooms.find((item) => sameMachine(item.loom_number, loom.machine || loom.loom_number));
+      const weaver = liveWeaverById.get(Number(loom.weaver_id)) || dbLoom?.assigned_weaver_id;
+      if (!weaver?.name) return;
+      const key = String(weaver.id ?? weaver._id ?? weaver.name);
+      if (!weaverMap[key]) weaverMap[key] = { weaver: weaver.name, efficiencySum: 0, count: 0 };
+      weaverMap[key].efficiencySum += loom.efficiency || 0;
+      weaverMap[key].count += 1;
     });
     const weaverInsights = Object.values(weaverMap).map(w => ({
       weaver: w.weaver,
       efficiency: Math.round((w.efficiencySum / w.count) * 10) / 10
     })).sort((a, b) => b.efficiency - a.efficiency);
 
-    const topLongStops = longStopsRaw.map(ls => ({
+    const factoryLongStops = longStopsRaw.filter((stop) => (
+      !factoryId || dbLooms.some((loom) => sameMachine(loom.loom_number, stop.machine || stop.loom_number))
+    ));
+    const topLongStops = factoryLongStops.map(ls => ({
       loomNumber: ls.loom_number,
-      loomId: `m-${ls.machine}`,
+      loomId: dbLooms.find((loom) => sameMachine(loom.loom_number, ls.machine || ls.loom_number))?._id || null,
       duration: ls.duration_minutes,
       reason: ls.reason,
-      weaver: 'Shift Weaver',
+      weaver: dbLooms.find((loom) => sameMachine(loom.loom_number, ls.machine || ls.loom_number))?.assigned_weaver_id?.name || null,
       date: ls.date
     })).sort((a, b) => b.duration - a.duration).slice(0, 10);
 
-    // Hourly efficiency curve around actual factory avg
-    const hourlyEfficiency = Array.from({ length: 24 }, (_, i) => ({
-      hour: `${i}:00`,
-      efficiency: Math.round(Math.min(100, Math.max(30, avgEfficiency + (Math.sin(i / 2) * 5))) * 10) / 10
-    }));
-
-    // Total estimated power (672 kWh)
-    const totalPowerKwh = Math.round(runningCount * 4.2 * 8 * 10) / 10;
-    const powerData = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() - (6 - i));
-      return {
-        date: d.toISOString().split('T')[0],
-        kWh: Math.round(totalPowerKwh * (0.9 + (i * 0.02)))
-      };
-    });
-
-    const activeLongStopsCount = topLongStops.length;
+    const activeLongStopsCount = factoryLongStops.length;
     const offlineCount = loomMap.filter(l => l.status === 'offline').length;
 
-    // Use generated alerts when the factory has no unresolved database alerts.
-    if (!alerts.length) {
-      alerts = loomMap
-        .filter(l => l.efficiency < 55 || l.stops > 30)
-        .map((l, idx) => ({
-          _id: `alert-${l.machine}-${idx}`,
-          type: l.efficiency < 55 ? 'low_efficiency' : 'high_stops',
-          severity: l.efficiency < 50 ? 'high' : 'medium',
-          message: l.efficiency < 55
-            ? `Loom ${l.loom_number} efficiency dropped to ${l.efficiency}%`
-            : `Loom ${l.loom_number} registered ${l.stops} stops in Shift ${l.shift}`,
-          created_at: new Date(),
-          loom: l.loom_number
-        }));
-    }
+    const powerAlerts = alerts.filter((alert) => String(alert.type || '').toLowerCase().includes('power')).length;
 
     res.json({
       totalFabricProduced: Math.round(totalMeters * 10) / 10,
       avgEfficiency: Math.round(avgEfficiency * 10) / 10,
       totalStops,
       worstGroup,
-      totalFactorykWh: totalPowerKwh,
-      loomkWh: Math.round(totalPowerKwh * 0.6),
-      compressorkWh: Math.round(totalPowerKwh * 0.4),
+      totalFactorykWh: powerSummary.totalFactorykWh,
+      loomkWh: powerSummary.loomkWh,
+      compressorkWh: powerSummary.compressorkWh,
       alertsSummary: {
         longStops: activeLongStopsCount,
         loomOffline: offlineCount,
-        powerAlerts: 0
+        powerAlerts
       },
       loomGroupProduction,
       articleInsights,
       weaverInsights,
       hourlyEfficiency,
       topLongStops,
-      powerData,
+      powerData: powerSummary.powerData,
       looms: loomMap,
       loom_stats: { total: totalCount, running: runningCount, stopped: stoppedCount, offline: offlineCount },
       production: {

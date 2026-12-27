@@ -155,17 +155,21 @@ async function getFreshness() {
     prisma.$queryRaw`SELECT MAX(refreshed_at) AS last_refreshed_at, COUNT(*)::integer AS row_count FROM public.daily_shift_summary`,
     prisma.$queryRaw`SELECT MAX(updated_at) AS last_updated_at, COUNT(*)::integer AS row_count FROM public.weaver_assignments WHERE is_active = TRUE`,
   ]);
+  const liveUpdatedAt = live[0]?.last_updated_at || null;
+  const liveUpdatedMs = liveUpdatedAt ? new Date(liveUpdatedAt).getTime() : NaN;
+  const staleAfterMs = Math.max(Number(process.env.LOOM_LIVE_STALE_SECONDS) || 300, 30) * 1000;
+  const liveRowCount = Number(live[0]?.row_count || 0);
   return {
-    status: 'fresh',
-    pending_items: 0,
+    status: liveRowCount > 0 && Number.isFinite(liveUpdatedMs) && Date.now() - liveUpdatedMs <= staleAfterMs ? 'fresh' : 'stale',
+    pending_items: null,
     checked_at: new Date().toISOString(),
     read_models: {
-      live_data: live[0]?.last_updated_at || null,
+      live_data: liveUpdatedAt,
       daily_shift_summary: summary[0]?.last_refreshed_at || null,
       weaver_assignments: assignments[0]?.last_updated_at || null,
     },
     row_counts: {
-      live_data: Number(live[0]?.row_count || 0),
+      live_data: liveRowCount,
       daily_shift_summary: Number(summary[0]?.row_count || 0),
       active_weaver_assignments: Number(assignments[0]?.row_count || 0),
     },
@@ -189,13 +193,13 @@ async function getAssignments({ machineKey, shiftKey, weaverId, date, startDate,
       AND (${weaverId == null} OR weaver_id = ${Number(weaverId)})
       AND (${includeInactive} OR is_active = TRUE)
       AND (${selectedDate == null} OR (effective_from AT TIME ZONE 'UTC')::date <= ${selectedDate}::date
-        AND (effective_to IS NULL OR (effective_to AT TIME ZONE 'UTC')::date >= ${selectedDate}::date))
+        AND (COALESCE(effective_to, effective_from) AT TIME ZONE 'UTC')::date >= ${selectedDate}::date)
       AND (${start == null} OR (COALESCE(effective_to, effective_from) AT TIME ZONE 'UTC')::date >= ${start}::date)
       AND (${end == null} OR (effective_from AT TIME ZONE 'UTC')::date <= ${end}::date)
     ORDER BY effective_from DESC, id DESC
     LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}
   `;
-  return rows;
+  return rows.map((row) => ({ ...row, effective_to: row.effective_to || row.effective_from }));
 }
 
 module.exports = {

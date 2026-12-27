@@ -19,6 +19,8 @@ function LongStopScreen() {
   const [stops, setStops] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
     fetchData(appliedFilters);
@@ -26,6 +28,7 @@ function LongStopScreen() {
 
   const handleApply = () => {
     if (filters.startDate > filters.endDate) return;
+    setCurrentPage(1);
     setAppliedFilters({ ...filters });
   };
 
@@ -50,6 +53,9 @@ function LongStopScreen() {
   const filteredStops = stops
     .filter(stop => (stop.duration_minutes || 0) >= (appliedFilters.minDuration || 0))
     .sort((a, b) => (b.duration_minutes || 0) - (a.duration_minutes || 0));
+  const totalPages = Math.max(1, Math.ceil(filteredStops.length / pageSize));
+  const pageStart = (currentPage - 1) * pageSize;
+  const pageStops = filteredStops.slice(pageStart, pageStart + pageSize);
 
   // Group by machine for chart
   const machineStops = {};
@@ -201,10 +207,10 @@ function LongStopScreen() {
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
               {filteredStops.length === 0 ? (
                 <tr><td colSpan="7" className="py-6 text-center text-gray-500">{error ? 'Unable to load stop records.' : 'No long stops match the selected filters.'}</td></tr>
-              ) : filteredStops.map((stop, idx) => {
-                const isWorst = idx < 3;
+              ) : pageStops.map((stop, idx) => {
+                const isWorst = pageStart + idx < 3;
                 return (
-                  <tr key={idx} className={`hover:bg-blue-50 ${isWorst ? 'bg-red-50/50' : ''}`}>
+                  <tr key={pageStart + idx} className={`hover:bg-blue-50 ${isWorst ? 'bg-red-50/50' : ''}`}>
                     <td className="px-4 py-3 font-bold text-blue-600">{stop.loom_number || stop.loom_id?.loom_number || `L-${stop.machine}`}</td>
                     <td className="px-4 py-3 text-gray-800">{stop.date}</td>
                     <td className="px-4 py-3">{stop.shift}</td>
@@ -217,6 +223,47 @@ function LongStopScreen() {
               })}
             </tbody>
           </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3">
+          <p className="text-sm text-slate-600" aria-live="polite">
+            Showing {filteredStops.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + pageSize, filteredStops.length)} of {filteredStops.length} stops
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              Rows per page
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setCurrentPage(1);
+                }}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+            <span className="min-w-24 text-center text-sm text-slate-600" aria-label={`Page ${currentPage} of ${totalPages}`}>
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={currentPage === 1}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              disabled={currentPage >= totalPages}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 

@@ -25,6 +25,8 @@ test('factory scope is resolved from Prisma-shaped and legacy-shaped users', () 
 
 test('loom identifiers normalize to the machine key used by live data', () => {
   assert.equal(normalizeMachine('L-7'), '07');
+  assert.equal(normalizeMachine('L-001'), '01');
+  assert.equal(normalizeMachine('L-01'), normalizeMachine('L-001'));
   assert.equal(normalizeMachine('007'), '07');
   assert.equal(normalizeMachine('loom-a'), 'LOOM-A');
 });
@@ -50,4 +52,12 @@ test('assignment persistence uses explicit transaction writes', () => {
   assert.match(source, /FOR UPDATE/);
   assert.match(source, /INSERT INTO/);
   assert.match(source, /UPDATE/);
+  assert.match(source, /VALUES \$\{insertRows\}/);
+  assert.doesNotMatch(source, /::(?:text|integer|bigint|timestamptz|boolean)\[\]/);
+});
+
+test('open-ended assignments are limited to their effective date in date queries and reports', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'simplifiedReadModelService.js'), 'utf8');
+  assert.match(source, /COALESCE\(effective_to, effective_from\) AT TIME ZONE 'UTC'\)\:\:date >= \$\{selectedDate\}\:\:date/);
+  assert.match(source, /effective_to: row\.effective_to \|\| row\.effective_from/);
 });

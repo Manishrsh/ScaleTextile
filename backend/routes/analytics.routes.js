@@ -2,9 +2,11 @@ const express = require('express');
 const router = express.Router();
 const { authenticateUser } = require('../middleware/auth.middleware');
 const Loom = require('../models/Loom.model');
+const LoomGroup = require('../models/LoomGroup.model');
 const Employee = require('../models/Employee.model');
 const operationalReadModelService = require('../services/operationalReadModelService');
 const reportAnalyticsService = require('../services/reportAnalyticsService');
+const { buildGroupPerformance } = require('../services/groupPerformanceService');
 const { getOverviewRows } = require('../services/weaverEfficiencyService');
 
 router.use(authenticateUser);
@@ -56,22 +58,6 @@ const getOperationalRows = async ({ date, start_date, end_date, shift, machine, 
 const GROUP_PERFORMANCE_CACHE_TTL_MS = 15 * 1000;
 const groupPerformanceCache = new Map();
 const groupPerformanceInFlight = new Map();
-
-const getGroupPerformanceLoomKey = (value) => {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const digits = raw.replace(/\D/g, '');
-  return [raw, raw.toUpperCase(), digits, digits ? digits.padStart(2, '0') : '']
-    .filter(Boolean);
-};
-
-const getGroupPerformanceLoomMap = (looms) => {
-  const loomMap = new Map();
-  looms.forEach((loom) => {
-    getGroupPerformanceLoomKey(loom.loom_number).forEach((key) => loomMap.set(key, loom));
-  });
-  return loomMap;
-};
 
 const mergeSnapshotRows = (rows) => {
   // raw_data stores periodic snapshots. Keep the newest row for each loom/shift/day
@@ -318,9 +304,11 @@ router.get('/production', async (req, res) => {
 
 // Group performance analytics
 router.get('/group-performance', async (req, res) => {
-  const { date, shift = 'all', group = 'all' } = req.query;
+  const { date, shift = 'all' } = req.query;
   const factoryId = req.user.factory_id?._id || req.user.factory_id;
-  const cacheKey = [factoryId || 'global', date || '', shift, group].join('|');
+  if (factoryId == null) return res.status(403).json({ error: 'Factory scope is required' });
+
+  const cacheKey = [factoryId, date || '', shift].join('|');
   const cached = groupPerformanceCache.get(cacheKey);
 
   if (cached && cached.expiresAt > Date.now()) {
@@ -332,52 +320,14 @@ router.get('/group-performance', async (req, res) => {
     if (!performancePromise) {
       performancePromise = Promise.all([
         getOperationalRows({ date, shift, factory_id: factoryId }),
-        factoryId
-          ? Loom.find({ factory_id: factoryId }, 'loom_number loom_group assigned_weaver_id')
-            .populate('assigned_weaver_id', 'name')
-          : Promise.resolve([]),
-      ]).then(([currentLooms, dbLooms]) => {
-        const loomMap = getGroupPerformanceLoomMap(dbLooms);
-        const machineData = [];
-        const groupMap = {};
-
-        currentLooms.forEach((loom) => {
-          const dbLoom = getGroupPerformanceLoomKey(loom.loom_number)
-            .map((key) => loomMap.get(key))
-            .find(Boolean);
-          const loomGroup = getMachineGroup(dbLoom, loom.serial);
-
-          if (group !== 'all' && loomGroup !== group) return;
-
-          const mData = {
-            group: loomGroup,
-            machine: loom.loom_number,
-            weaver: dbLoom?.assigned_weaver_id?.name || 'Unassigned',
-            efficiency: loom.efficiency,
-            stops: loom.stops,
-            fabric: Math.round(loom.meters)
-          };
-
-          machineData.push(mData);
-
-          if (!groupMap[loomGroup]) {
-            groupMap[loomGroup] = { name: loomGroup, totalEfficiency: 0, count: 0, totalStops: 0, fabricLength: 0 };
-          }
-          groupMap[loomGroup].totalEfficiency += Number(loom.efficiency) || 0;
-          groupMap[loomGroup].count += 1;
-          groupMap[loomGroup].totalStops += Number(loom.stops) || 0;
-          groupMap[loomGroup].fabricLength += Math.round(Number(loom.meters) || 0);
-        });
-
-        const groups = Object.values(groupMap).map((item) => ({
-          name: item.name,
-          avgEfficiency: item.count > 0 ? Math.round((item.totalEfficiency / item.count) * 10) / 10 : 0,
-          totalStops: item.totalStops,
-          fabricLength: item.fabricLength
-        }));
-
-        return { groups, machines: machineData };
-      });
+        Loom.find({ factory_id: factoryId }, 'loom_number loom_group assigned_weaver_id')
+          .populate('assigned_weaver_id', 'name'),
+        LoomGroup.find({ factory_id: factoryId }),
+      ]).then(([performanceRows, dbLooms, configuredGroups]) => buildGroupPerformance({
+        configuredGroups,
+        looms: dbLooms,
+        performanceRows: mergeSnapshotRows(performanceRows),
+      }));
       groupPerformanceInFlight.set(cacheKey, performancePromise);
     }
 

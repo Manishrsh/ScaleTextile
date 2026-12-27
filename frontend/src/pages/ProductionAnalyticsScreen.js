@@ -6,6 +6,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import LoadingScreen from '../components/LoadingScreen';
+import { ChartBar, FileText, ArrowClockwise, CalendarBlank } from '@phosphor-icons/react';
 
 echarts.use([
   BarChart,
@@ -247,19 +248,35 @@ function ProductionAnalyticsScreen() {
 
   return (
     <section className="analytics-page production-analytics">
-      <div className="analytics-page-intro">
-        <div>
-          <p className="dashboard-eyebrow">Production / Decision support</p>
-          <h3 className="text-xl font-bold text-slate-900">Production performance</h3>
-          <p className="mt-1 text-sm text-slate-500">Trace output, efficiency, downtime, and machine contribution across the selected period.</p>
+      <div className="analytics-page-intro production-control-header">
+        <div className="production-control-title">
+          <div className="production-control-icon" aria-hidden="true"><ChartBar size={22} weight="bold" /></div>
+          <div>
+            <p className="dashboard-eyebrow">Production / Decision support</p>
+            <h3>Production Performance Analytics</h3>
+            <p>Output, efficiency, downtime, and machine contribution across the selected period.</p>
+          </div>
         </div>
         <div className="production-heading-actions">
-          <span className="analytics-record-count">{number(data?.meta?.record_count)} production records</span>
-          <button type="button" className="production-export-button" onClick={exportCSV} disabled={!machines.length} data-testid="production-export-csv">Export CSV</button>
+          <span className="production-period-badge">
+            <CalendarBlank size={14} />
+            {appliedFilters.start_date} — {appliedFilters.end_date}
+          </span>
+          <span className="analytics-record-count">{number(data?.meta?.record_count)} records</span>
+          <button type="button" className="production-export-button" onClick={exportCSV} disabled={!machines.length} data-testid="production-export-csv">
+            <FileText size={15} weight="bold" /> Export CSV
+          </button>
         </div>
       </div>
 
-      <div className="analytics-panel production-filter-panel p-5">
+      <div className="analytics-panel production-filter-panel production-control-toolbar p-5">
+        <div className="production-toolbar-heading">
+          <div>
+            <span className="production-toolbar-kicker">Analysis controls</span>
+            <p>Refine the production period and operating scope</p>
+          </div>
+          {loading && <span className="production-live-indicator">Updating…</span>}
+        </div>
         <div className="production-filter-grid">
           <label>
             <span>Date from</span>
@@ -300,9 +317,11 @@ function ProductionAnalyticsScreen() {
         </div>
         <div className="production-filter-actions">
           <button type="button" className="production-apply-button" onClick={applyFilters} disabled={loading} data-testid="production-apply-filters">
-            {loading ? 'Loading...' : 'Apply filters'}
+            {loading ? 'Loading...' : 'Apply Filters'}
           </button>
-          <button type="button" className="production-reset-button" onClick={resetFilters} data-testid="production-reset-filters">Reset</button>
+          <button type="button" className="production-reset-button" onClick={resetFilters} data-testid="production-reset-filters">
+            <ArrowClockwise size={14} /> Reset
+          </button>
           {loading && <span className="production-loading-note">Updating analytics…</span>}
         </div>
         {error && <p className="production-error" role="alert">{error}</p>}

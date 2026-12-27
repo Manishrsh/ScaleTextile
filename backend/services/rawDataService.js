@@ -91,6 +91,17 @@ async function getParsedShifts(filters = {}) {
   return normalizeSummaryRows(rows).map((row) => ({ ...row, article: cleanArticle(row.article) }));
 }
 
+async function getLatestLiveShifts() {
+  const row = await prisma.raw_data.findFirst({
+    orderBy: { id: 'desc' },
+    select: { id: true, date: true, time: true, shifts: true },
+  });
+  return parseJSON(row?.shifts).map((item) => ({
+    ...mapLegacyShift(item, row),
+    article: cleanArticle(item.article),
+  }));
+}
+
 async function getAirconData(latestDocument) {
   const document = latestDocument || await getLatestDocument({ aircon: true });
   const aircon = parseJSON(document?.aircon).map((item) => ({
@@ -101,7 +112,7 @@ async function getAirconData(latestDocument) {
     article: cleanArticle(item.article),
     warning: item.warning || null,
   }));
-  return { aircon, avg_humidity: aircon.length ? aircon.reduce((sum, item) => sum + item.average, 0) / aircon.length : null, source: 'live_data' };
+  return { aircon, avg_humidity: aircon.length ? aircon.reduce((sum, item) => sum + item.average, 0) / aircon.length : null, source: 'raw_data' };
 }
 
 async function getOrderData(latestDocument) {
@@ -176,6 +187,7 @@ module.exports = {
   getshifttime,
   clearShiftSettingsCache,
   getLatestDocument,
+  getLatestLiveShifts,
   getParsedShifts,
   getAirconData,
   getOrderData,
